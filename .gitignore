@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+# Secrets, credentials & environment files (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*cdp_api_key*.json
+*credentials*.json
+*secret*.json
+
+data/
+*.log
+.pytest_cache/
+.mypy_cache/
+trade_state*.json
+events.jsonl
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

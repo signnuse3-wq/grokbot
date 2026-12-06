@@ -1,0 +1,73 @@
+services:
+  - type: web
+    name: grokbot-trading-desk
+    runtime: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn crokbot.dashboard.server:app --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: AUTO_START_DESK
+        value: "true"
+      - key: EXECUTION_MODE
+        value: "paper"
+      - key: BROKER
+        value: "paper"
+      - key: QUOTE_CURRENCY
+        value: "EUR"
+      - key: PRIMARY_SYMBOL
+        value: "BTC-EUR"
+      - key: SECONDARY_SYMBOL
+        value: "ETH-EUR"
+      - key: MARKET_DATA_SOURCE
+        value: "coinbase"
+      - key: INITIAL_BALANCE
+        value: "300.0"
+      - key: MAX_POSITION_NOTIONAL
+        value: "300.0"
+      - key: MAX_ORDER_NOTIONAL
+        value: "300.0"
+      - key: MAKER_FEE_BPS
+        value: "25.0"
+      - key: TAKER_FEE_BPS
+        value: "50.0"
+      - key: SLIPPAGE_BPS
+        value: "2.0"
+      - key: FEE_HURDLE_MULT
+        value: "3.0"
+      - key: ENABLE_TREND_STRATEGY
+        value: "true"
+      - key: ENABLE_MARKET_MAKER
+        value: "false"
+      - key: ENABLE_HOUSE_FARM
+        value: "false"
+      - key: ENABLE_LLM_DIRECTIONAL
+        value: "false"
+      - key: ENABLE_EXTERNAL_CONTEXT
+        value: "true"
+      - key: HALT_ON_CRITICAL_NEWS
+        value: "true"
+      - key: RISK_PER_TRADE_PCT
+        value: "1.0"
+      - key: MAX_TRADES_PER_DAY
+        value: "4"
+      - key: MAX_DRAWDOWN_PCT
+        value: "15.0"
+      - key: TRAIL_START_R
+        value: "1.5"
+      - key: TRAIL_DISTANCE_R
+        value: "1.0"
+      - key: DASHBOARD_API_TOKEN
+        sync: false
+      - key: OMNIROUTE_API_KEY
+        sync: false
+      - key: COINBASE_API_KEY
+        sync: false
+      - key: COINBASE_API_SECRET
+        sync: false
+      - key: ETORO_API_KEY
+        sync: false
+      - key: ETORO_USER_KEY
+        sync: false

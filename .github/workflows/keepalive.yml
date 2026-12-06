@@ -1,0 +1,75 @@
+name: Render Keep-Alive Cron
+
+on:
+  schedule:
+    # Off-peak staggered minutes to avoid GitHub :00/:10/:30 cron congestion.
+    # Combined with concurrency queuing + a 63-minute 9m ping loop, Render never
+    # hits its 15-minute Free-tier idle spin-down even if GitHub delays a cron tick.
+    - cron: '7,23,39,53 * * * *'
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Target Render URL to ping'
+        required: false
+        default: ''
+      single_ping:
+        description: 'Run a single ping check and exit immediately (true/false)'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: render-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Keep GrokBot Render Service Warm
+        env:
+          DEFAULT_URL: "https://grokbot-trading-desk.onrender.com"
+          SECRET_URL: ${{ secrets.RENDER_APP_URL }}
+          INPUT_URL: ${{ github.event.inputs.target_url }}
+          SINGLE_PING: ${{ github.event.inputs.single_ping }}
+        run: |
+          set -euo pipefail
+          TARGET="${INPUT_URL:-${SECRET_URL:-$DEFAULT_URL}}"
+          TARGET="${TARGET%/}"
+
+          ping_once() {
+            local attempt=1
+            local status="000"
+            while [ "$attempt" -le 3 ]; do
+              echo "[$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Pinging $TARGET/api/health (attempt $attempt/3)..."
+              status=$(curl -sS -L -o /tmp/health.json -w "%{http_code}" --connect-timeout 20 -m 90 "$TARGET/api/health" || echo "000")
+              echo "HTTP status: $status"
+              if [ "$status" = "200" ]; then
+                cat /tmp/health.json
+                echo ""
+                return 0
+              fi
+              sleep 10
+              attempt=$((attempt + 1))
+            done
+            echo "Keep-alive failed after 3 attempts (last HTTP status: $status)"
+            cat /tmp/health.json 2>/dev/null || true
+            return 1
+          }
+
+          if [ "$SINGLE_PING" = "true" ]; then
+            ping_once
+            exit 0
+          fi
+
+          # Ping every 9 minutes across 8 iterations (~63 minutes) so Render's
+          # 15-minute inactivity timer never expires between GitHub cron runs.
+          ITERATIONS=8
+          INTERVAL_SEC=540
+          for i in $(seq 1 "$ITERATIONS"); do
+            echo "=== Keep-alive cycle $i/$ITERATIONS ==="
+            ping_once
+            if [ "$i" -lt "$ITERATIONS" ]; then
+              sleep "$INTERVAL_SEC"
+            fi
+          done
