@@ -200,7 +200,15 @@ class EToroBroker(Broker):
             )
             if resp.status_code == 200:
                 data = resp.json()
-                return float(data.get("clientPortfolio", {}).get("profit", 0.0))
+                cp = data.get("clientPortfolio", {})
+                credit = float(cp.get("credit", cp.get("availCash", 0.0)) or 0.0)
+                open_manual = sum(
+                    float(o.get("amount", 0.0) or 0.0)
+                    for o in (cp.get("ordersForOpen") or [])
+                    if int(o.get("mirrorID", 0) or 0) == 0
+                )
+                orders_sum = sum(float(o.get("amount", 0.0) or 0.0) for o in (cp.get("orders") or []))
+                return max(0.0, credit - open_manual - orders_sum)
         except Exception:
             pass
         return 0.0

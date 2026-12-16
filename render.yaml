@@ -55,10 +55,22 @@ services:
         value: "4"
       - key: MAX_DRAWDOWN_PCT
         value: "15.0"
+      - key: STOP_ATR_MULT
+        value: "3.5"
+      - key: REWARD_RISK
+        value: "2.5"
+      - key: MIN_TREND_SLOPE_BPS
+        value: "35.0"
+      - key: BREAKOUT_LOOKBACK
+        value: "24"
+      - key: BREAKEVEN_AT_R
+        value: "1.6"
       - key: TRAIL_START_R
-        value: "1.5"
+        value: "0.5"
       - key: TRAIL_DISTANCE_R
         value: "1.0"
+      - key: CHASE_BREAKOUT_ON_TTL
+        value: "true"
       - key: DASHBOARD_API_TOKEN
         sync: false
       - key: OMNIROUTE_API_KEY

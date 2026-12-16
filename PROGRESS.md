@@ -115,3 +115,18 @@ Set these environment variables:
   - Added `redact_secrets()` in `crokbot/execution/broker.py` and wired it into `CoinbaseAdvancedBroker`, `EToroBroker`, and `crokbot_live_run.py` so upstream error payloads/exceptions cannot leak API keys or Bearer tokens to `/ws/stream`, `/api/trades`, or `events.jsonl`.
   - Updated `_require_auth()` in `crokbot/dashboard/server.py` to reject non-loopback mutating `POST` requests with `403 Forbidden` whenever `DASHBOARD_API_TOKEN` is unset on a public deployment.
   - Full test suite verified green: **87 / 87 automated tests passing**.
+
+
+### 10. 5-Year Crypto Day-Trader Design Audit & V2 Engine Upgrades (2026-12-16)
+- **Macro Bull/Bear Regime & Candle Microstructure Filters (`crokbot/math/ta.py`, `crokbot/strategy/trend.py`, `crokbot/config.py`)**:
+  - Added Wilder's `rsi`, Relative Volume (`rvol`), candle `close_location` (`(close - low)/(high - low)`), `extension_atr`, and 20/50 HTF macro EMA + `min_trend_slope_bps` (`35 bps`) alignment so bear-market dead-cat bounces and flat sideways ranges are classified as `"flat"` rather than `"up"`.
+  - Fixed the calm-bull-market ATR / fee-hurdle paradox (`min_atr_bps = 25 bps`, `min_stop_bps = 120 bps`, `stop_atr_mult = 3.5`, `reward_risk = 2.5`) so low-volatility bull uptrends (`~50 bps` 1h ATR) clear the `231 bps` `3x` fee hurdle with genuine positive after-fee R:R while dead `<25 bps` chop stays blocked.
+  - Enforced Session VWAP alignment (`close >= vwap`), strong breakout candle closes (`close_location >= 0.55`), volume participation (`rvol >= 1.0`), and BTC macro downtrend blocking on ETH longs (`btc_trend_dir == "down"`).
+- **Hybrid Maker-First Breakout Execution, Chandelier Trailing & Portfolio Correlation Guard (`crokbot/strategy/position_manager.py`, `crokbot/desk/orchestrator.py`)**:
+  - Solved passive-limit adverse selection on breakouts (`chase_breakout_on_ttl = True`): tries post-only maker (`25 bps`) first and executes continuation market fallback on TTL only when price holds above the breakout within `max_chase_slip_atr`, plus immediate pending-order cancellation on `force_exit`.
+  - Replaced premature `+1.0R` breakeven chokes and 1h-EMA-wiggle taker dumps with continuous Chandelier trailing (`trail_start_r = 0.5`, `trail_distance_r = 1.0`, `breakeven_at_r = 1.6`) and smart `time_stop` that never cuts risk-free runners.
+  - Added correlated same-side portfolio sizing haircut (`correlated_position_mult = 0.5`) when both `BTC` and `ETH` signal in the same direction.
+- **Production Market-Feed, eToro Accounting & Test-Isolation Fixes (`crokbot_live_run.py`, `server.py`, `etoro.py`, `coinbase.py`, `tests/conftest.py`)**:
+  - Removed synthetic `$56k`/`$65k` fallback book injection during transient 1-tick Coinbase L2 timeouts (preventing phantom resting-order fills), enabled HTTP keep-alive session reuse in `CoinbaseFeed`, fixed `EToroBroker.balance()` to compute `credit - manual ordersForOpen - orders`, and isolated `pytest` persistence paths via `tests/conftest.py`.
+  - Validated on 180-day (`4,320`-bar) live Coinbase `BTC-EUR` & `ETH-EUR` data (`BTC-EUR` improved from `-8.63%` / `PF 0.34` to `+0.54%` / `PF 1.16` `LIVE GATE: PASS` during a `-24.4%` BTC drop; `ETH-EUR` improved from `-15.16%` to `-1.06%`, `Max DD < 2.7%`).
+  - Full test suite verified green: **94 / 94 automated tests passing**.

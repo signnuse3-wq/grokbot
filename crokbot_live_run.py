@@ -125,37 +125,36 @@ def main() -> int:
             books = cb_feed.fetch_books([cfg.primary_symbol, cfg.secondary_symbol])
             btc_book = books.get(cfg.primary_symbol)
             eth_book = books.get(cfg.secondary_symbol)
-        else:
-            btc_book = None
-            eth_book = None
-
-        if btc_book is not None and btc_book.best_bid and btc_book.best_ask:
+            if (
+                btc_book is None or eth_book is None
+                or not btc_book.best_bid or not btc_book.best_ask
+                or not eth_book.best_bid or not eth_book.best_ask
+            ):
+                print("[Desk] Transient Coinbase L2 quote timeout — holding state (no synthetic fill injection).")
+                time.sleep(3)
+                continue
             btc_mid = (btc_book.best_bid + btc_book.best_ask) / 2.0
-            btc_history = deque(cb_feed.prices(cfg.primary_symbol) or [btc_mid], maxlen=20)  # type: ignore[union-attr]
+            eth_mid = (eth_book.best_bid + eth_book.best_ask) / 2.0
+            btc_history = deque(cb_feed.prices(cfg.primary_symbol) or [btc_mid], maxlen=20)
+            eth_history = deque(cb_feed.prices(cfg.secondary_symbol) or [eth_mid], maxlen=20)
             source_label = f"Coinbase L2 ({cfg.quote_currency})"
         else:
             wave = math.sin(tick_count * 0.45)
             btc_mid = round(56000.0 + wave * 95.0, 2)
+            eth_mid = round(1550.0 + wave * 4.0, 2)
             btc_history.append(btc_mid)
+            eth_history.append(eth_mid)
             btc_book = OrderBook(
                 symbol=cfg.primary_symbol,
                 bids=[BookLevel(round(btc_mid - 5.0, 2), 0.05)],
                 asks=[BookLevel(round(btc_mid + 5.0, 2), 0.05)],
             )
-            source_label = "Synthetic Fallback"
-
-        if eth_book is not None and eth_book.best_bid and eth_book.best_ask:
-            eth_mid = (eth_book.best_bid + eth_book.best_ask) / 2.0
-            eth_history = deque(cb_feed.prices(cfg.secondary_symbol) or [eth_mid], maxlen=20)  # type: ignore[union-attr]
-        else:
-            wave = math.sin(tick_count * 0.45)
-            eth_mid = round(1550.0 + wave * 4.0, 2)
-            eth_history.append(eth_mid)
             eth_book = OrderBook(
                 symbol=cfg.secondary_symbol,
                 bids=[BookLevel(round(eth_mid - 0.5, 2), 1.0)],
                 asks=[BookLevel(round(eth_mid + 0.5, 2), 1.0)],
             )
+            source_label = "Synthetic Offline"
 
         # Realistic trade-through fills in Paper mode; Live brokers execute directly against the venue
         filled_btc = 0

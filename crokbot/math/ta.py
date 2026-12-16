@@ -29,6 +29,22 @@ def ema(values: Sequence[float], period: int) -> List[float]:
     return out
 
 
+def rsi(values: Sequence[float], period: int = 14) -> float:
+    """Wilder's smoothed Relative Strength Index (0..100) on the latest bar."""
+    if period <= 0 or len(values) < period + 1:
+        return 50.0
+    avg_gain = sum(max(0.0, values[i] - values[i - 1]) for i in range(1, period + 1)) / period
+    avg_loss = sum(max(0.0, values[i - 1] - values[i]) for i in range(1, period + 1)) / period
+    for i in range(period + 1, len(values)):
+        delta = values[i] - values[i - 1]
+        avg_gain = (avg_gain * (period - 1) + max(0.0, delta)) / period
+        avg_loss = (avg_loss * (period - 1) + max(0.0, -delta)) / period
+    if avg_loss <= 1e-12:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - (100.0 / (1.0 + rs))
+
+
 def true_ranges(candles: Sequence[Candle]) -> List[float]:
     out: List[float] = []
     for i, c in enumerate(candles):
@@ -85,6 +101,11 @@ class TrendFeatures:
     trend_ema: float
     trend_slope_bps: float
     trend_dir: str            # up | down | flat
+    rsi: float = 50.0
+    rvol: float = 1.0
+    close_location: float = 0.5
+    extension_atr: float = 0.0
+    trend_ema_slow: float = 0.0
 
     def as_dict(self) -> Dict[str, object]:
         return dict(self.__dict__)
@@ -99,6 +120,8 @@ def compute_trend_features(
     ema_trend_n: int = 20,
     atr_n: int = 14,
     breakout_lookback: int = 20,
+    ema_trend_slow_n: int = 50,
+    min_trend_slope_bps: float = 0.0,
 ) -> Optional[TrendFeatures]:
     """Build features from closed signal-timeframe and trend-timeframe candles."""
     need = max(ema_slow_n, atr_n + 1, breakout_lookback + 1)
@@ -108,16 +131,30 @@ def compute_trend_features(
     ef = ema(closes, ema_fast_n)
     es = ema(closes, ema_slow_n)
     a = atr(signal_candles, atr_n)
+    r_val = rsi(closes, atr_n)
     last = signal_candles[-1]
     prior = signal_candles[-(breakout_lookback + 1):-1]
 
+    vol_window = prior[-20:] if len(prior) >= 20 else prior
+    avg_vol = (sum(c.volume for c in vol_window) / len(vol_window)) if vol_window else 0.0
+    rvol = (last.volume / avg_vol) if avg_vol > 1e-12 else 1.0
+    bar_range = last.high - last.low
+    close_loc = ((last.close - last.low) / bar_range) if bar_range > 1e-12 else 0.5
+    ext_atr = ((last.close - es[-1]) / a) if a > 1e-12 else 0.0
+
     t_closes = [c.close for c in trend_candles]
     te = ema(t_closes, ema_trend_n)
+    te_slow = ema(t_closes, ema_trend_slow_n) if len(t_closes) >= ema_trend_slow_n else te
     slope_bps = (te[-1] - te[-4]) / te[-4] * 10_000.0 if te[-4] else 0.0
     t_close = t_closes[-1]
-    if t_close > te[-1] and slope_bps > 0:
+
+    slope_gate = max(0.0, float(min_trend_slope_bps))
+    up_slope_ok = (slope_bps >= slope_gate) if slope_gate > 0 else (slope_bps > 0)
+    dn_slope_ok = (slope_bps <= -slope_gate) if slope_gate > 0 else (slope_bps < 0)
+
+    if t_close > te[-1] and te[-1] >= te_slow[-1] and up_slope_ok:
         trend_dir = "up"
-    elif t_close < te[-1] and slope_bps < 0:
+    elif t_close < te[-1] and te[-1] <= te_slow[-1] and dn_slope_ok:
         trend_dir = "down"
     else:
         trend_dir = "flat"
@@ -140,6 +177,11 @@ def compute_trend_features(
         trend_ema=te[-1],
         trend_slope_bps=round(slope_bps, 4),
         trend_dir=trend_dir,
+        rsi=round(r_val, 2),
+        rvol=round(rvol, 4),
+        close_location=round(close_loc, 4),
+        extension_atr=round(ext_atr, 4),
+        trend_ema_slow=te_slow[-1],
     )
 
 

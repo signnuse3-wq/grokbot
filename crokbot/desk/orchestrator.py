@@ -270,13 +270,19 @@ class Desk:
             ema_slow_n=self.cfg.ema_slow,
             ema_trend_n=self.cfg.ema_trend,
             atr_n=self.cfg.atr_period,
+            breakout_lookback=self.cfg.breakout_lookback,
+            ema_trend_slow_n=self.cfg.ema_trend_slow,
+            min_trend_slope_bps=self.cfg.min_trend_slope_bps,
         )
         dec = evaluate(feats, self.cfg, ctx=state.extra) if feats is not None else None
 
         active = self.position_manager.active_position(symbol)
+        pending = self.position_manager.pending_entry(symbol)
         force_exit = False
-        if active is not None and dec is not None:
-            force_exit = (active.side == "buy" and dec.exit_long) or (active.side == "sell" and dec.exit_short)
+        if dec is not None:
+            pos_side = active.side if active is not None else (pending.signal.side if pending is not None else "")
+            if pos_side:
+                force_exit = (pos_side == "buy" and dec.exit_long) or (pos_side == "sell" and dec.exit_short)
 
         pm_events = self.position_manager.step_symbol(
             symbol=symbol,
@@ -302,6 +308,12 @@ class Desk:
         if dec.signal is not None and not self.position_manager.has_open_or_pending(symbol):
             entry_px = state.bid_price if dec.signal.side == "buy" else state.ask_price
             mult = size_multiplier(dec.signal.side, state.extra, self.cfg)
+            has_correlated = any(
+                other_sym != symbol and self.position_manager.open_or_pending_side(other_sym) == dec.signal.side
+                for other_sym in (set(self.position_manager._active) | set(self.position_manager._pending))
+            )
+            if has_correlated:
+                mult *= self.cfg.correlated_position_mult
             qty, _ = position_size(
                 equity=self.risk.equity(),
                 cash=self.broker.balance(),
@@ -427,11 +439,14 @@ class Desk:
 
         now_ts = time.time()
         pair_sig: Optional[Dict[str, object]] = None
+        btc_macro_ctx: Dict[str, object] = {}
         if self.candle_feed is not None:
             btc_sig = closed_only(self.candle_feed.fetch(btc_state.symbol, self.cfg.signal_granularity),
                                   self.cfg.signal_granularity, now=now_ts)
             eth_sig = closed_only(self.candle_feed.fetch(eth_state.symbol, self.cfg.signal_granularity),
                                   self.cfg.signal_granularity, now=now_ts)
+            btc_trd = closed_only(self.candle_feed.fetch(btc_state.symbol, self.cfg.trend_granularity),
+                                  self.cfg.trend_granularity, now=now_ts)
             if len(btc_sig) >= 2 and len(eth_sig) >= 2:
                 pair_sig = pair_signal_from_candles(
                     eth=eth_sig,
@@ -440,6 +455,23 @@ class Desk:
                     drop_threshold_bps=self.cfg.eth_btc_drop_threshold_bps,
                     rise_threshold_bps=self.cfg.eth_btc_rise_threshold_bps,
                 )
+            btc_feats = compute_trend_features(
+                symbol=btc_state.symbol,
+                signal_candles=btc_sig,
+                trend_candles=btc_trd,
+                ema_fast_n=self.cfg.ema_fast,
+                ema_slow_n=self.cfg.ema_slow,
+                ema_trend_n=self.cfg.ema_trend,
+                atr_n=self.cfg.atr_period,
+                breakout_lookback=self.cfg.breakout_lookback,
+                ema_trend_slow_n=self.cfg.ema_trend_slow,
+                min_trend_slope_bps=self.cfg.min_trend_slope_bps,
+            )
+            if btc_feats is not None:
+                btc_macro_ctx = {
+                    "btc_trend_dir": btc_feats.trend_dir,
+                    "btc_trend_slope_bps": btc_feats.trend_slope_bps,
+                }
 
         if pair_sig is None:
             pair_sig = compute_pair_signal(
@@ -451,6 +483,7 @@ class Desk:
 
         btc_state.extra.update(pair_sig)
         eth_state.extra.update(pair_sig)
+        eth_state.extra.update(btc_macro_ctx)
 
         orders: List[Order] = []
         orders.extend(self.tick(btc_state))

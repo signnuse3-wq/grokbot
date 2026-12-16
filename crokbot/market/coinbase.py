@@ -57,10 +57,9 @@ class CoinbaseFeed:
     def fetch_book(self, symbol: str, depth: int = 5) -> Optional[OrderBook]:
         product = to_coinbase_product(symbol, self.quote)
         try:
-            resp = requests.get(
+            resp = self.session.get(
                 f"{self.BASE_URL}/products/{product}/book",
                 params={"level": 2},
-                headers={"User-Agent": "crokbot-trading/0.4"},
                 timeout=self.timeout,
             )
             if resp.status_code != 200:

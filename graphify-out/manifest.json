@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "crokbot/config.py": {
-    "mtime": 1796585005.1897967,
-    "seen": 1796585069.9460173,
-    "ast_hash": "510d9cf44993ead42f3015b9b1295b5f",
+    "mtime": 1797413264.6895366,
+    "seen": 1797413457.1019378,
+    "ast_hash": "e49728d2b4bcbaf28098c7e515c5c472",
     "semantic_hash": ""
   },
   "crokbot/dashboard/__init__.py": {
@@ -30,9 +30,9 @@
     "semantic_hash": "96becff29d8e4ed03eea1d84915edf15"
   },
   "crokbot/dashboard/server.py": {
-    "mtime": 1796585005.2547104,
-    "seen": 1796585069.9460173,
-    "ast_hash": "8aaa5302c1e7828d59303a75b8f55a03",
+    "mtime": 1797413133.1755567,
+    "seen": 1797413457.1019378,
+    "ast_hash": "0f02ee2064499e6dd8da4b82a783cc19",
     "semantic_hash": ""
   },
   "crokbot/dashboard/store.py": {
@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "crokbot/desk/orchestrator.py": {
-    "mtime": 1796146153.4985757,
-    "seen": 1796146591.6555512,
-    "ast_hash": "5278cb531890d5ca1bf9de73f5792770",
+    "mtime": 1797413132.548852,
+    "seen": 1797413457.1019378,
+    "ast_hash": "2b789cad350c482d56402b0f8703e517",
     "semantic_hash": ""
   },
   "crokbot/desk/trust.py": {
@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "crokbot/execution/etoro.py": {
-    "mtime": 1796585005.2369328,
-    "seen": 1796585069.9460173,
-    "ast_hash": "1e9c7326b2653b3af94694c9e7e381e5",
+    "mtime": 1797413132.789263,
+    "seen": 1797413457.1019378,
+    "ast_hash": "2ea472ae0c94b09a30a2cb8c68f59fb2",
     "semantic_hash": ""
   },
   "crokbot/execution/paper.py": {
@@ -156,9 +156,9 @@
     "semantic_hash": "6771aec7b31f259a67ac80a500f37511"
   },
   "crokbot_live_run.py": {
-    "mtime": 1796585005.2724874,
-    "seen": 1796585069.9460173,
-    "ast_hash": "5a4d0fcd3ca6e398180d226af4064599",
+    "mtime": 1797413133.032794,
+    "seen": 1797413457.1019378,
+    "ast_hash": "5ca16bfa70c380863177062565266b7d",
     "semantic_hash": ""
   },
   "docs/etoro/tree.json": {
@@ -210,9 +210,9 @@
     "semantic_hash": ""
   },
   "PROGRESS.md": {
-    "mtime": 1796585049.9003735,
-    "seen": 1796585069.9460173,
-    "ast_hash": "91cbfa3498ac2f486e62c85af4b6d3d8",
+    "mtime": 1797413428.6501806,
+    "seen": 1797413457.1019378,
+    "ast_hash": "d620db8893081db88dfa25415b92a52f",
     "semantic_hash": ""
   },
   "dashboard.html": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "render.yaml": {
-    "mtime": 1796146557.519681,
-    "seen": 1796146591.6555512,
-    "ast_hash": "c746bd4c713c0ecf07a749b06886f00a",
+    "mtime": 1797413335.7147934,
+    "seen": 1797413457.1019378,
+    "ast_hash": "c463dfd17b2fb874ab27cf44165fad56",
     "semantic_hash": ""
   },
   "README.md": {
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "crokbot/market/coinbase.py": {
-    "mtime": 1796146376.919284,
-    "seen": 1796146591.6555512,
-    "ast_hash": "7aeae1638e0a3c83d3c628f17b0fc8eb",
+    "mtime": 1797413132.909153,
+    "seen": 1797413457.1019378,
+    "ast_hash": "52c55041a0e4d34f0cd189fcedd5cd45",
     "semantic_hash": ""
   },
   "crokbot/market/external_context.py": {
@@ -312,9 +312,9 @@
     "semantic_hash": ""
   },
   "crokbot/backtest/engine.py": {
-    "mtime": 1795967183.2955866,
-    "seen": 1795967335.995438,
-    "ast_hash": "04d910609cca0d6f3fbf2d792d800ab2",
+    "mtime": 1797413335.5931022,
+    "seen": 1797413457.1019378,
+    "ast_hash": "29c4a45bbd9ba5bde0156ef94658aa5e",
     "semantic_hash": ""
   },
   "crokbot/execution/coinbase_broker.py": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "crokbot/math/ta.py": {
-    "mtime": 1795965116.2759626,
-    "seen": 1795967335.995438,
-    "ast_hash": "99bc63e52ed3ed36ede2f644dec4e380",
+    "mtime": 1797413034.8421018,
+    "seen": 1797413457.1019378,
+    "ast_hash": "022a18eb82b179e1a0a165f96f8af542",
     "semantic_hash": ""
   },
   "crokbot/strategy/__init__.py": {
@@ -348,15 +348,15 @@
     "semantic_hash": ""
   },
   "crokbot/strategy/position_manager.py": {
-    "mtime": 1796146375.6557355,
-    "seen": 1796146591.6555512,
-    "ast_hash": "a5073efeef028f1c7ef7126aee361649",
+    "mtime": 1797413132.4318104,
+    "seen": 1797413457.1019378,
+    "ast_hash": "03135feb782f053070c63a4da1df181e",
     "semantic_hash": ""
   },
   "crokbot/strategy/trend.py": {
-    "mtime": 1795966804.716214,
-    "seen": 1795967335.995438,
-    "ast_hash": "4f4d8dde2a0464daec67abe52bdbf080",
+    "mtime": 1797413034.959663,
+    "seen": 1797413457.1019378,
+    "ast_hash": "e295fc323a05ed2e1afbf060096fbba3",
     "semantic_hash": ""
   },
   "tests/test_backtest.py": {
@@ -435,6 +435,18 @@
     "mtime": 1796585005.2900767,
     "seen": 1796585069.9460173,
     "ast_hash": "d08a935e9f840266eaa7f26475b26574",
+    "semantic_hash": ""
+  },
+  "tests/conftest.py": {
+    "mtime": 1797412932.0406733,
+    "seen": 1797413457.1019378,
+    "ast_hash": "40a0bdc77c93c311c4311c3b8c0709f9",
+    "semantic_hash": ""
+  },
+  "tests/test_daytrader_v2_upgrades.py": {
+    "mtime": 1797412932.1592848,
+    "seen": 1797413457.1019378,
+    "ast_hash": "1b2bfc4e7e2f2728170f287ead4bfd66",
     "semantic_hash": ""
   }
 }

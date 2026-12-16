@@ -532,11 +532,9 @@ def _create_cloud_app() -> FastAPI:
                 books = cb_feed.fetch_books([cfg.primary_symbol, cfg.secondary_symbol])
                 btc_book = books.get(cfg.primary_symbol)
                 eth_book = books.get(cfg.secondary_symbol)
-            else:
-                btc_book = None
-                eth_book = None
-
-            if btc_book and eth_book and btc_book.best_bid and btc_book.best_ask and eth_book.best_bid and eth_book.best_ask:
+                if not (btc_book and eth_book and btc_book.best_bid and btc_book.best_ask and eth_book.best_bid and eth_book.best_ask):
+                    stop_event.wait(3.0)
+                    continue
                 btc_mid = (btc_book.best_bid + btc_book.best_ask) / 2.0
                 eth_mid = (eth_book.best_bid + eth_book.best_ask) / 2.0
                 btc_hist.append(btc_mid)

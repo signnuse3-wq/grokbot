@@ -2,17 +2,21 @@
 
 Lifecycle for every directional trade:
 1. Submit a post-only MAKER limit entry at the current touch (bid for buy, ask
-   for sell) with a strict TTL (``entry_ttl_seconds``). If unfilled when TTL
-   elapses, cancel rather than chasing.
+   for sell) with a strict TTL (``entry_ttl_seconds``).
+   - If ``force_exit`` fires while pending (trend breakdown / critical news),
+     cancel the resting order immediately.
+   - When TTL elapses on a ``breakout`` setup with ``chase_breakout_on_ttl=True``
+     and price held above the breakout without running past ``max_chase_slip_atr``,
+     convert cleanly to a continuation market entry so runaway breakouts are not
+     lost to passive-limit adverse selection; pullbacks always cancel on TTL.
 2. Once filled, arm a full bracket anchored to actual fill price:
    - Protective STOP-LOSS at ``entry -/+ stop_distance`` (executed via market
      order when crossed so stops are guaranteed out).
    - Resting post-only MAKER TAKE-PROFIT limit order at ``entry +/- target_distance``
      so winners pay maker fees instead of taker fees.
-   - BREAKEVEN RATCHET: once price reaches ``breakeven_at_r * initial_risk`` in
-     favor, lift the stop to entry + round-trip fees.
-   - TIME STOP: if neither stop nor target hits within ``time_stop_bars``,
-     cancel the resting TP and flatten cleanly.
+   - CHANDELIER TRAILING STOP & BREAKEVEN RATCHET locking in gains cleanly.
+   - SMART TIME STOP: flattens stagnant underwater positions after ``time_stop_bars``
+     while letting risk-free trailing/breakeven winners ride.
 """
 from __future__ import annotations
 
@@ -71,6 +75,13 @@ class PositionManager:
 
     def has_open_or_pending(self, symbol: str) -> bool:
         return symbol in self._pending or symbol in self._active
+
+    def open_or_pending_side(self, symbol: str) -> Optional[str]:
+        if symbol in self._active:
+            return self._active[symbol].side
+        if symbol in self._pending:
+            return self._pending[symbol].signal.side
+        return None
 
     def submit_entry(
         self,
@@ -131,8 +142,10 @@ class PositionManager:
     ) -> Dict[str, object]:
         sig = pending.signal
         fill = self._latest_fill_for(pending.order.order_id)
-        entry_px = float(fill.get("price", pending.order.price))
-        entry_fee = float(fill.get("fee", entry_px * pending.order.qty * self.cfg.maker_fee_bps / 10_000.0))
+        default_px = pending.order.price if pending.order.price > 0 else (ask if sig.side == "buy" else bid)
+        entry_px = float(fill.get("price", default_px))
+        fee_bps = self.cfg.maker_fee_bps if pending.order.post_only else self.cfg.taker_fee_bps
+        entry_fee = float(fill.get("fee", entry_px * pending.order.qty * fee_bps / 10_000.0))
         if sig.side == "buy":
             stop_px = entry_px - sig.stop_distance
             target_px = entry_px + sig.target_distance
@@ -240,6 +253,15 @@ class PositionManager:
         exit_fee = float(fill.get("fee", exit_px * exit_qty * self.cfg.taker_fee_bps / 10_000.0))
         return self._record_close(pos, exit_px, exit_fee, event_name, now_ts)
 
+    def _can_chase_breakout(self, pending: PendingEntry, bid: float, ask: float) -> bool:
+        if not self.cfg.chase_breakout_on_ttl or pending.signal.setup != "breakout":
+            return False
+        max_slip = self.cfg.max_chase_slip_atr * max(pending.signal.atr, 1e-9)
+        lim = pending.order.price
+        if pending.signal.side == "buy":
+            return lim <= ask <= lim + max_slip
+        return lim - max_slip <= bid <= lim
+
     def step_symbol(
         self,
         symbol: str,
@@ -266,14 +288,56 @@ class PositionManager:
                 events.append(self._promote_filled_entry(pending, bid=bid, ask=ask, now_ts=now_ts))
             elif st in ("cancelled", "rejected"):
                 self._pending.pop(symbol, None)
-            elif now_ts - pending.created_ts >= pending.ttl_seconds:
+            elif force_exit:
                 self.broker.cancel(pending.order.order_id)
                 self._pending.pop(symbol, None)
                 events.append({
-                    "event": "entry_expired",
+                    "event": "entry_cancelled",
                     "symbol": symbol,
                     "order_id": pending.order.order_id,
+                    "reason": force_reason,
                 })
+            elif now_ts - pending.created_ts >= pending.ttl_seconds:
+                self.broker.cancel(pending.order.order_id)
+                self._pending.pop(symbol, None)
+                if self._can_chase_breakout(pending, bid=bid, ask=ask):
+                    mid = (bid + ask) / 2.0
+                    cur_pos = self.broker.positions().get(symbol, 0.0)
+                    chase_ord = Order(
+                        symbol=symbol,
+                        side=pending.signal.side,
+                        qty=pending.order.qty,
+                        price=0.0,
+                        order_type="market",
+                        post_only=False,
+                        reason=f"{pending.signal.reason} (ttl breakout continuation)",
+                        bot_name="trend_entry",
+                    )
+                    placed = gate_and_place(
+                        self.risk, self.broker, chase_ord,
+                        ref=mid, bid=bid, ask=ask, position=cur_pos, now=now_ts,
+                    )
+                    if placed.status == "filled":
+                        chased_pending = PendingEntry(
+                            order=placed,
+                            signal=pending.signal,
+                            created_ts=now_ts,
+                            ttl_seconds=pending.ttl_seconds,
+                            bar_granularity=pending.bar_granularity,
+                        )
+                        events.append(self._promote_filled_entry(chased_pending, bid=bid, ask=ask, now_ts=now_ts))
+                    else:
+                        events.append({
+                            "event": "entry_expired",
+                            "symbol": symbol,
+                            "order_id": pending.order.order_id,
+                        })
+                else:
+                    events.append({
+                        "event": "entry_expired",
+                        "symbol": symbol,
+                        "order_id": pending.order.order_id,
+                    })
 
         # 2. Manage active bracket position
         pos = self._active.get(symbol)
@@ -309,7 +373,7 @@ class PositionManager:
                     events.append(closed)
                 return events
 
-        # 2d. Breakeven ratchet (+breakeven_at_r * R) & trailing ATR stop (+trail_start_r * R)
+        # 2d. Breakeven ratchet (+breakeven_at_r * R) & Chandelier trailing stop (+trail_start_r * R)
         if pos.initial_risk > 0:
             if pos.side == "buy":
                 pos.peak_favorable_price = max(pos.peak_favorable_price or pos.entry_price, favorable)
@@ -352,13 +416,17 @@ class PositionManager:
                             "new_stop_price": pos.stop_price,
                         })
 
-        # 2e. Time stop or trend-reversal exit
+        # 2e. Smart time stop (only exits stagnant/underwater positions; lets risk-free runners ride)
         max_age = self.cfg.time_stop_bars * pos.bar_granularity
         if now_ts - pos.opened_ts >= max_age:
-            closed = self._flatten_market(pos, bid=bid, ask=ask, event_name="time_stop", now_ts=now_ts)
-            if closed:
-                events.append(closed)
-            return events
+            mark_px = bid if pos.side == "buy" else ask
+            cur_move = (mark_px - pos.entry_price) if pos.side == "buy" else (pos.entry_price - mark_px)
+            fee_hurdle_px = pos.entry_price * (2.0 * self.cfg.round_trip_cost_bps() / 10_000.0)
+            if not pos.breakeven_armed and cur_move < fee_hurdle_px:
+                closed = self._flatten_market(pos, bid=bid, ask=ask, event_name="time_stop", now_ts=now_ts)
+                if closed:
+                    events.append(closed)
+                return events
 
         if force_exit:
             closed = self._flatten_market(pos, bid=bid, ask=ask, event_name=force_reason, now_ts=now_ts)

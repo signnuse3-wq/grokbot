@@ -74,9 +74,7 @@ def run_backtest(
 ) -> BacktestReport:
     """Replay closed candles bar-by-bar with no lookahead and full Coinbase fees."""
     base_cfg = cfg or Config()
-    bt_cfg = base_cfg.model_copy(update={
-        "entry_ttl_seconds": max(base_cfg.entry_ttl_seconds, float(base_cfg.signal_granularity)),
-    })
+    bt_cfg = base_cfg.model_copy()
 
     if not signal_candles:
         return BacktestReport(
@@ -90,6 +88,11 @@ def run_backtest(
     trd_bars = list(trend_candles) if trend_candles is not None else aggregate_trend_candles(
         signal_candles, bt_cfg.trend_granularity
     )
+    btc_trd_bars = (
+        aggregate_trend_candles(btc_signal_candles, bt_cfg.trend_granularity)
+        if btc_signal_candles is not None
+        else None
+    )
     broker = PaperBroker.from_config(bt_cfg, initial_balance=bt_cfg.initial_balance)
     risk = RiskEngine(bt_cfg, broker, now=signal_candles[0].ts)
     pm = PositionManager(bt_cfg, broker, risk)
@@ -101,11 +104,34 @@ def run_backtest(
     for i, bar in enumerate(signal_candles):
         half_sp = max(0.01, bar.close * 0.00005)
 
-        # Intrabar walk in pessimistic order for longs: open -> low (adverse) -> high (favorable) -> close
+        # Intrabar walk in pessimistic order for longs:
+        # 1) open (and maker dip fill if bar.low traded through a resting limit within TTL, else TTL check near open)
+        # 2) low (adverse, stopping at trigger) -> 3) high (favorable) -> 4) close
+        pend = pm.pending_entry(symbol)
+        ttl_dt = min(float(gran // 4), float(bt_cfg.entry_ttl_seconds) + 1.0)
+        pre_waypoints = [(bar.open, float(bar.ts + 1))]
+        if pend is not None:
+            if (pend.signal.side == "buy" and bar.low + half_sp < pend.order.price) or (
+                pend.signal.side == "sell" and bar.high - half_sp > pend.order.price
+            ):
+                dip_px = bar.low if pend.signal.side == "buy" else bar.high
+                pre_waypoints.append((dip_px, float(bar.ts + max(2.0, ttl_dt * 0.5))))
+            else:
+                pre_waypoints.append((bar.open, float(bar.ts + max(2.0, ttl_dt))))
+
+        for px, w_ts in pre_waypoints:
+            bid = round(px - half_sp, 8)
+            ask = round(px + half_sp, 8)
+            broker.set_book(symbol, bid, ask)
+            pm.step_symbol(symbol, bid=bid, ask=ask, now_ts=w_ts)
+
+        act_pos = pm.active_position(symbol)
+        low_waypoint = bar.low
+        if act_pos is not None and act_pos.side == "buy" and bar.low <= act_pos.stop_price:
+            low_waypoint = min(bar.open, act_pos.stop_price)
         waypoints = (
-            (bar.open, float(bar.ts + 1)),
-            (bar.low, float(bar.ts + max(2, gran // 3))),
-            (bar.high, float(bar.ts + max(3, (2 * gran) // 3))),
+            (low_waypoint, float(bar.ts + max(3, gran // 3))),
+            (bar.high, float(bar.ts + max(4, (2 * gran) // 3))),
             (bar.close, float(bar.ts + gran)),
         )
         for px, w_ts in waypoints:
@@ -143,6 +169,23 @@ def run_backtest(
                 drop_threshold_bps=bt_cfg.eth_btc_drop_threshold_bps,
                 rise_threshold_bps=bt_cfg.eth_btc_rise_threshold_bps,
             ))
+            if btc_trd_bars is not None:
+                btc_trd_closed = [tc for tc in btc_trd_bars if tc.ts + bt_cfg.trend_granularity <= bar_close_ts]
+                btc_feats = compute_trend_features(
+                    symbol="BTC",
+                    signal_candles=btc_closed,
+                    trend_candles=btc_trd_closed,
+                    ema_fast_n=bt_cfg.ema_fast,
+                    ema_slow_n=bt_cfg.ema_slow,
+                    ema_trend_n=bt_cfg.ema_trend,
+                    atr_n=bt_cfg.atr_period,
+                    breakout_lookback=bt_cfg.breakout_lookback,
+                    ema_trend_slow_n=bt_cfg.ema_trend_slow,
+                    min_trend_slope_bps=bt_cfg.min_trend_slope_bps,
+                )
+                if btc_feats is not None:
+                    ctx["btc_trend_dir"] = btc_feats.trend_dir
+                    ctx["btc_trend_slope_bps"] = btc_feats.trend_slope_bps
 
         feats = compute_trend_features(
             symbol=symbol,
@@ -152,6 +195,9 @@ def run_backtest(
             ema_slow_n=bt_cfg.ema_slow,
             ema_trend_n=bt_cfg.ema_trend,
             atr_n=bt_cfg.atr_period,
+            breakout_lookback=bt_cfg.breakout_lookback,
+            ema_trend_slow_n=bt_cfg.ema_trend_slow,
+            min_trend_slope_bps=bt_cfg.min_trend_slope_bps,
         )
         if feats is None:
             continue
