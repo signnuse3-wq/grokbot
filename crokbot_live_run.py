@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from collections import deque
-from typing import Optional
+from typing import Mapping, Optional
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -26,6 +26,7 @@ from crokbot.config import Config
 from crokbot.dashboard.server import create_app
 from crokbot.dashboard.store import TradeStore
 from crokbot.desk.orchestrator import Desk
+from crokbot.desk.trust import STAGES as TRUST_STAGES
 from crokbot.execution.broker import redact_secrets
 from crokbot.execution.etoro import EToroBroker
 from crokbot.execution.factory import build_broker
@@ -42,17 +43,51 @@ QUOTE_CCY = os.environ.get("QUOTE_CURRENCY", "EUR").upper()
 ETORO_API_KEY = os.environ.get("ETORO_API_KEY", os.environ.get("ETORO_APP_KEY", ""))
 ETORO_USER_KEY = os.environ.get("ETORO_USER_KEY", os.environ.get("ETORO_USERNAME", ""))
 
-cfg = Config(
-    primary_symbol=f"BTC-{QUOTE_CCY}",
-    secondary_symbol=f"ETH-{QUOTE_CCY}",
-    quote_currency=QUOTE_CCY,
-    initial_balance=MAX_TOTAL_RISK_EUR,
-    max_position_notional=MAX_TOTAL_RISK_EUR,
-    max_order_notional=MAX_TOTAL_RISK_EUR,
-    mm_quote_size=0.001,
-    eth_quote_size=0.02,
-    trust_stage="paper",
-)
+
+def build_live_runner_config(env: Optional[Mapping[str, str]] = None) -> Config:
+    """Build runner Config from env/.env, enforcing 'small' trust stage on live boot unless 'scale' is explicit."""
+    source = os.environ if env is None else env
+    raw_mode = source.get("EXECUTION_MODE", "paper").strip().lower()
+    execution_mode = raw_mode if raw_mode in ("paper", "demo", "live") else "paper"
+    broker = source.get("BROKER", "paper").strip().lower() or "paper"
+    raw_etoro_env = source.get("ETORO_ENV", "").strip().lower()
+    if execution_mode == "demo":
+        etoro_env = "demo"
+    elif execution_mode == "live":
+        etoro_env = raw_etoro_env if raw_etoro_env in ("demo", "real") else "real"
+    else:
+        etoro_env = raw_etoro_env if raw_etoro_env in ("demo", "real") else "demo"
+    quote_ccy = source.get("QUOTE_CURRENCY", "EUR").strip().upper() or "EUR"
+    primary_symbol = source.get("PRIMARY_SYMBOL", f"BTC-{quote_ccy}").strip() or f"BTC-{quote_ccy}"
+    secondary_symbol = source.get("SECONDARY_SYMBOL", f"ETH-{quote_ccy}").strip() or f"ETH-{quote_ccy}"
+    fallback_risk = float(source.get("MAX_TOTAL_RISK_EUR", "300.0"))
+    initial_balance = float(source.get("INITIAL_BALANCE", str(fallback_risk)))
+    max_position_notional = float(source.get("MAX_POSITION_NOTIONAL", str(fallback_risk)))
+    max_order_notional = float(source.get("MAX_ORDER_NOTIONAL", str(fallback_risk)))
+
+    raw_stage = source.get("TRUST_STAGE", "").strip().lower()
+    if execution_mode == "live":
+        trust_stage = raw_stage if raw_stage in ("small", "scale") else "small"
+    else:
+        trust_stage = raw_stage if raw_stage in TRUST_STAGES else "paper"
+
+    return Config(
+        execution_mode=execution_mode,
+        broker=broker,
+        etoro_env=etoro_env,
+        primary_symbol=primary_symbol,
+        secondary_symbol=secondary_symbol,
+        quote_currency=quote_ccy,
+        initial_balance=initial_balance,
+        max_position_notional=max_position_notional,
+        max_order_notional=max_order_notional,
+        mm_quote_size=0.001,
+        eth_quote_size=0.02,
+        trust_stage=trust_stage,
+    )
+
+
+cfg = build_live_runner_config()
 
 
 def main() -> int:
@@ -60,7 +95,12 @@ def main() -> int:
     trade_store.load_from_jsonl(cfg.events_path)
 
     if ETORO_API_KEY and ETORO_USER_KEY:
-        etoro_broker = EToroBroker(api_key=ETORO_API_KEY, user_key=ETORO_USER_KEY)
+        etoro_broker = EToroBroker(
+            api_key=ETORO_API_KEY,
+            user_key=ETORO_USER_KEY,
+            env=cfg.etoro_env,
+            known_symbols=(cfg.primary_symbol, cfg.secondary_symbol),
+        )
         try:
             print("[Desk] Checking eToro open orders...")
             for order in etoro_broker.open_orders():
@@ -104,7 +144,8 @@ def main() -> int:
 
     signal.signal(signal.SIGINT, handle_signal)
 
-    print(f"[Desk] Starting Grok Bot Desk with max total risk: €{MAX_TOTAL_RISK_EUR:.2f}")
+    ccy_sym = "€" if cfg.quote_currency == "EUR" else "$"
+    print(f"[Desk] Starting Grok Bot Desk ({cfg.execution_mode.upper()} / trust={cfg.trust_stage}) with max risk: {ccy_sym}{cfg.max_position_notional:.2f}")
     print(f"[Desk] Markets: {cfg.primary_symbol} & {cfg.secondary_symbol} (Trend + ATR Brackets, ETH/BTC Filtered)")
     print(
         f"[Desk] Fees: {cfg.maker_fee_bps:.0f} bps maker / {cfg.taker_fee_bps:.0f} bps taker | "
@@ -181,8 +222,8 @@ def main() -> int:
             f"ETH/BTC={ratio:.6f} ({ratio_bps:+.1f} bps, {regime})"
         )
         print(
-            f"[Desk] Equity: €{desk.risk.equity():.2f} (Cash: €{desk.broker.balance():.2f}, "
-            f"Fees: €{fees_paid:.4f}) | Trades Today: {desk.risk.trades_today}/{cfg.max_trades_per_day}"
+            f"[Desk] Equity: {ccy_sym}{desk.risk.equity():.2f} (Cash: {ccy_sym}{desk.broker.balance():.2f}, "
+            f"Fees: {ccy_sym}{fees_paid:.4f}) | Trades Today: {desk.risk.trades_today}/{cfg.max_trades_per_day}"
         )
         print(f"[Desk] Positions: {desk.broker.positions()} | Orders This Tick: {len(orders)} (Book Fills: {filled_btc + filled_eth})")
 

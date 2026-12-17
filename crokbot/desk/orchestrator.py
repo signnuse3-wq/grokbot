@@ -499,22 +499,51 @@ class Desk:
             "message": "Emergency kill switch engaged: all orders cancelled.",
         })
 
-    def switch_execution_mode(self, mode: str) -> Dict[str, object]:
-        """Safely hot-swap the desk between 'paper' and 'live' execution."""
+    def switch_execution_mode(
+        self,
+        mode: str,
+        broker: Optional[str] = None,
+        etoro_env: Optional[str] = None,
+    ) -> Dict[str, object]:
+        """Safely hot-swap the desk between 'paper', 'demo' (eToro Demo), and 'live' execution."""
         target = mode.strip().lower()
-        if target == self.cfg.execution_mode and (
-            (target == "paper" and self.cfg.broker == "paper")
-            or (target == "live" and self.cfg.broker in ("coinbase", "etoro"))
-        ):
+        target_etoro_env = (
+            "demo"
+            if target == "demo"
+            else ((etoro_env or "real").strip().lower() if target == "live" else self.cfg.etoro_env)
+        )
+        cur_etoro_env = getattr(self.broker, "env", None)
+        already_matching = (
+            target == self.cfg.execution_mode
+            and (broker is None or broker.strip().lower() == self.cfg.broker)
+            and (
+                (target == "paper" and self.cfg.broker == "paper")
+                or (target == "demo" and self.cfg.broker == "etoro" and cur_etoro_env == "demo")
+                or (
+                    target == "live"
+                    and (
+                        self.cfg.broker == "coinbase"
+                        or (self.cfg.broker == "etoro" and cur_etoro_env == target_etoro_env)
+                    )
+                )
+            )
+        )
+        if already_matching:
             return {
                 "execution_mode": self.cfg.execution_mode,
                 "broker": self.cfg.broker,
+                "etoro_env": cur_etoro_env or self.cfg.etoro_env,
                 "trust_stage": self.cfg.trust_stage,
                 "notional_cap": self.risk.notional_cap,
             }
 
         # Build & validate credentials BEFORE modifying active desk state
-        new_broker, broker_name = build_broker(self.cfg, mode_override=target)
+        new_broker, broker_name = build_broker(
+            self.cfg,
+            mode_override=target,
+            broker_override=broker,
+            etoro_env_override=etoro_env,
+        )
 
         try:
             self.broker.cancel_all()
@@ -524,9 +553,11 @@ class Desk:
         self.broker = new_broker
         self.cfg.execution_mode = target
         self.cfg.broker = broker_name
+        if hasattr(new_broker, "env"):
+            self.cfg.etoro_env = str(getattr(new_broker, "env"))
         if target == "live" and self.cfg.trust_stage == "paper":
             self.cfg.trust_stage = "small"
-        elif target == "paper":
+        elif target in ("paper", "demo"):
             self.cfg.trust_stage = "paper"
 
         self.risk.broker = new_broker
@@ -538,10 +569,145 @@ class Desk:
         payload: Dict[str, object] = {
             "execution_mode": self.cfg.execution_mode,
             "broker": self.cfg.broker,
+            "etoro_env": getattr(new_broker, "env", self.cfg.etoro_env),
             "trust_stage": self.cfg.trust_stage,
             "notional_cap": self.risk.notional_cap,
         }
         self._log({"type": "mode_switch", **payload})
+        return payload
+
+    def close_position(
+        self,
+        symbol: str,
+        qty: Optional[float] = None,
+        position_id: Optional[str] = None,
+        reason: str = "manual_close",
+    ) -> Dict[str, object]:
+        """Close an open position (partial or full) on the active broker and clean up brackets."""
+        sym = (symbol or "").strip()
+        if not sym and not position_id:
+            return {"status": "error", "reason": "symbol or position_id is required"}
+
+        # Cancel any resting pending entry or TP order tracked by PositionManager
+        if sym:
+            pending = self.position_manager._pending.pop(sym, None)
+            if pending is not None and pending.order.order_id:
+                try:
+                    self.broker.cancel(pending.order.order_id)
+                except Exception:
+                    pass
+            active_bp = self.position_manager._active.get(sym)
+            if active_bp is not None and active_bp.tp_order is not None and active_bp.tp_order.status == "new":
+                try:
+                    self.broker.cancel(active_bp.tp_order.order_id)
+                except Exception:
+                    pass
+
+        # Native broker close path (e.g. EToroBroker market-close-orders/positions/{id})
+        if hasattr(self.broker, "close_symbol"):
+            res = self.broker.close_symbol(sym, qty=qty, position_id=position_id)  # type: ignore[attr-defined]
+            ok = bool(res.get("success"))
+            if ok and sym:
+                rem = self.broker.positions().get(sym, 0.0)
+                if abs(rem) <= 1e-12:
+                    self.position_manager._active.pop(sym, None)
+            ev = {"type": "position_closed", "symbol": sym, "reason": reason, **res}
+            self._log(ev)
+            if ok and self._auto_persist:
+                self.save_state()
+            return {"status": "ok" if ok else "error", **res}
+
+        # Standard spot/paper close path via risk-reducing market order
+        cur_pos = self.broker.positions().get(sym, 0.0)
+        if abs(cur_pos) <= 1e-12:
+            self.position_manager._active.pop(sym, None)
+            return {"status": "noop", "symbol": sym, "reason": f"No open position for {sym}"}
+
+        close_side = "sell" if cur_pos > 0 else "buy"
+        close_qty = min(abs(cur_pos), float(qty)) if (qty is not None and float(qty) > 0) else abs(cur_pos)
+        market_prices = getattr(self.broker, "market_prices", {}) or {}
+        ref_px = float(market_prices.get(sym, getattr(self.broker, "current_price", 0.0) or 0.0))
+
+        order = Order(
+            symbol=sym,
+            side=close_side,
+            qty=close_qty,
+            price=0.0,
+            order_type="market",
+            reason=reason,
+            bot_name="manual_close",
+        )
+        placed = gate_and_place(
+            self.risk,
+            self.broker,
+            order,
+            ref=ref_px if ref_px > 0 else None,
+            position=cur_pos,
+        )
+        ok = placed.status == "filled"
+        if ok:
+            rem = self.broker.positions().get(sym, 0.0)
+            if abs(rem) <= 1e-12:
+                self.position_manager._active.pop(sym, None)
+            if self.trade_store is not None and not hasattr(self.broker, "add_fill_listener"):
+                self.trade_store.record_order(placed, bot_name="manual_close")
+
+        payload: Dict[str, object] = {
+            "status": "ok" if ok else "error",
+            "symbol": sym,
+            "side": close_side,
+            "closed_qty": close_qty if ok else 0.0,
+            "order_id": placed.order_id,
+            "order_status": placed.status,
+            "reason": placed.reason,
+        }
+        self._log({"type": "position_closed", **payload})
+        if ok and self._auto_persist:
+            self.save_state()
+        return payload
+
+    def close_all_positions(self, reason: str = "manual_close_all") -> Dict[str, object]:
+        """Cancel resting orders and flatten all open positions across the desk."""
+        try:
+            self.broker.cancel_all()
+        except Exception:
+            pass
+        self.position_manager._pending.clear()
+
+        if hasattr(self.broker, "close_all_positions"):
+            res = self.broker.close_all_positions()  # type: ignore[attr-defined]
+            if res.get("success"):
+                self.position_manager._active.clear()
+            payload = {"status": "ok" if res.get("success") else "error", "reason": reason, **res}
+            self._log({"type": "positions_closed_all", **payload})
+            if res.get("success") and self._auto_persist:
+                self.save_state()
+            return payload
+
+        pos_map = dict(self.broker.positions())
+        results: List[Dict[str, object]] = []
+        closed_count = 0
+        failed_count = 0
+        for sym, qty in pos_map.items():
+            if abs(qty) <= 1e-12:
+                continue
+            r = self.close_position(sym, reason=reason)
+            results.append(r)
+            if r.get("status") == "ok":
+                closed_count += 1
+            elif r.get("status") == "error":
+                failed_count += 1
+
+        payload = {
+            "status": "ok" if failed_count == 0 else "error",
+            "closed_count": closed_count,
+            "failed_count": failed_count,
+            "results": results,
+            "reason": reason,
+        }
+        self._log({"type": "positions_closed_all", **payload})
+        if failed_count == 0 and self._auto_persist:
+            self.save_state()
         return payload
 
     def save_state(self) -> None:

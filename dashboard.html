@@ -185,6 +185,16 @@
         .order-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
         .btn-order-buy { background: var(--green); color: white; border: none; padding: 8px; border-radius: 4px; font-weight: bold; cursor: pointer; }
         .btn-order-sell { background: var(--red); color: white; border: none; padding: 8px; border-radius: 4px; font-weight: bold; cursor: pointer; }
+        .btn-close-pos {
+            background: rgba(244, 63, 94, 0.16); color: var(--red); border: 1px solid var(--red);
+            padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .btn-close-pos:hover { background: var(--red); color: #ffffff; }
+        .btn-close-all {
+            background: #1e293b; color: var(--yellow); border: 1px solid var(--yellow);
+            padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .btn-close-all:hover { background: var(--yellow); color: #0b0e14; }
     </style>
 </head>
 <body>
@@ -201,6 +211,7 @@
         <div class="header-controls">
             <div class="mode-toggle-group" role="group" aria-label="Execution Mode">
                 <button id="btn-mode-paper" class="mode-btn active" onclick="switchExecutionMode('paper')">PAPER</button>
+                <button id="btn-mode-demo" class="mode-btn" onclick="switchExecutionMode('demo')">ETORO DEMO</button>
                 <button id="btn-mode-live" class="mode-btn" onclick="switchExecutionMode('live')">LIVE</button>
             </div>
             <span id="connection-status" style="color: var(--green); font-size: 11px;">● WEBSOCKET CONNECTED</span>
@@ -409,7 +420,8 @@
             <!-- Active Positions & Open Orders -->
             <div class="panel">
                 <div class="panel-header">
-                    <span>OPEN POSITIONS & RISK EXPOSURE</span>
+                    <span>OPEN POSITIONS &amp; RISK EXPOSURE</span>
+                    <button id="btn-close-all-positions" class="btn-close-all" onclick="closeAllPositions()">CLOSE ALL</button>
                 </div>
                 <div style="padding: 10px;" id="positions-box">
                     <p style="color: var(--text-muted); font-size: 11px;">No active positions (Flat)</p>
@@ -429,6 +441,7 @@
                     <input type="number" id="manual-qty" class="input-dark" value="0.01" step="0.005" placeholder="Quantity">
                     <button class="btn-order-buy" onclick="placeManualOrder('buy')">BUY MARKET</button>
                     <button class="btn-order-sell" onclick="placeManualOrder('sell')">SELL MARKET</button>
+                    <button id="btn-manual-close" class="btn-close-all" style="grid-column: span 2; padding: 8px;" onclick="closeSelectedPosition()">CLOSE SELECTED POSITION</button>
                 </div>
             </div>
         </div>
@@ -564,14 +577,79 @@
             for (const [symbol, qty] of Object.entries(positions)) {
                 const side = qty > 0 ? 'LONG' : 'SHORT';
                 const color = qty > 0 ? 'var(--green)' : 'var(--red)';
+                const safeSym = String(symbol).replace(/[^A-Za-z0-9._/-]/g, '');
                 html += `
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e2638;">
-                        <span><strong>${symbol}</strong> <span style="color: ${color}; font-weight: bold;">${side}</span></span>
-                        <span>${parseFloat(qty).toFixed(4)} units</span>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #1e2638;">
+                        <span><strong>${safeSym}</strong> <span style="color: ${color}; font-weight: bold;">${side}</span></span>
+                        <span style="display: inline-flex; align-items: center; gap: 8px;">
+                            <span>${parseFloat(qty).toFixed(4)} units</span>
+                            <button class="btn-close-pos" onclick="closePosition('${safeSym}')">CLOSE</button>
+                        </span>
                     </div>
                 `;
             }
             box.innerHTML = html;
+        }
+
+        async function refreshSummaryAndTrades() {
+            try {
+                const [sumResp, trResp] = await Promise.all([
+                    fetch(`${API_BASE}/api/summary`),
+                    fetch(`${API_BASE}/api/trades?limit=100`),
+                ]);
+                if (sumResp.ok) {
+                    const d = await sumResp.json();
+                    updateMetrics(d.metrics);
+                    updatePositions(d.positions);
+                    updateSummaryExtras(d);
+                    applyExecutionModeUI(d.execution_mode, d.broker, d.trust_stage, d.notional_cap, d.etoro_env);
+                }
+                if (trResp.ok) {
+                    const td = await trResp.json();
+                    allTrades = td.trades || [];
+                    filterTrades();
+                }
+            } catch (err) {
+                console.error("Refresh error:", err);
+            }
+        }
+
+        async function closePosition(symbol, qty = null) {
+            if (!symbol) return;
+            if (!confirm(`Close open position on ${symbol}?`)) return;
+            try {
+                const payload = qty !== null ? { symbol: symbol, qty: qty } : { symbol: symbol };
+                const resp = await authedPost('/api/positions/close', payload);
+                const data = await resp.json();
+                if (!resp.ok) {
+                    alert(data.error || data.reason || `Failed to close ${symbol}`);
+                    return;
+                }
+                await refreshSummaryAndTrades();
+            } catch (err) {
+                alert("Error closing position: " + err);
+            }
+        }
+
+        async function closeSelectedPosition() {
+            const sym = document.getElementById('manual-symbol')?.value;
+            if (!sym) return;
+            await closePosition(sym);
+        }
+
+        async function closeAllPositions() {
+            if (!confirm("CLOSE ALL OPEN POSITIONS?\nThis cancels resting orders and closes every active trade on the connected broker.")) return;
+            try {
+                const resp = await authedPost('/api/positions/close_all');
+                const data = await resp.json();
+                if (!resp.ok) {
+                    alert(data.error || data.reason || "Failed to close all positions");
+                    return;
+                }
+                await refreshSummaryAndTrades();
+            } catch (err) {
+                alert("Error closing all positions: " + err);
+            }
         }
 
         function ccySymbol(sym) {
@@ -635,19 +713,32 @@
             }
         }
 
-        function applyExecutionModeUI(mode, brokerName, trustStage, notionalCap) {
-            const isLive = (mode || 'paper').toLowerCase() === 'live';
+        function applyExecutionModeUI(mode, brokerName, trustStage, notionalCap, etoroEnv) {
+            const m = (mode || 'paper').toLowerCase();
+            const isPaper = m === 'paper';
+            const isDemo = m === 'demo';
+            const isLive = m === 'live';
             const paperBtn = document.getElementById('btn-mode-paper');
+            const demoBtn = document.getElementById('btn-mode-demo');
             const liveBtn = document.getElementById('btn-mode-live');
-            if (paperBtn) paperBtn.classList.toggle('active', !isLive);
+            if (paperBtn) paperBtn.classList.toggle('active', isPaper);
+            if (demoBtn) demoBtn.classList.toggle('active', isDemo);
             if (liveBtn) liveBtn.classList.toggle('active', isLive);
 
             const brokerBadge = document.getElementById('broker-badge');
             if (brokerBadge) {
-                brokerBadge.innerText = isLive
-                    ? `LIVE (${(brokerName || 'coinbase').toUpperCase()})`
-                    : 'PAPER SIM';
-                brokerBadge.className = isLive ? 'badge badge-killed' : 'badge badge-paper';
+                if (isLive) {
+                    const bName = (brokerName || 'etoro').toUpperCase();
+                    const envTag = bName === 'ETORO' ? ` ${(etoroEnv || 'real').toUpperCase()}` : '';
+                    brokerBadge.innerText = `LIVE (${bName}${envTag})`;
+                    brokerBadge.className = 'badge badge-killed';
+                } else if (isDemo) {
+                    brokerBadge.innerText = 'ETORO DEMO';
+                    brokerBadge.className = 'badge badge-jev';
+                } else {
+                    brokerBadge.innerText = 'PAPER SIM';
+                    brokerBadge.className = 'badge badge-paper';
+                }
             }
             if (trustStage) {
                 const trustEl = document.getElementById('trust-badge');
@@ -661,7 +752,11 @@
 
         async function switchExecutionMode(targetMode) {
             if (targetMode === 'live') {
-                if (!confirm("Switch execution mode to LIVE?\nOrders will route to your configured live broker (Coinbase / eToro).")) {
+                if (!confirm("Switch execution mode to LIVE (REAL MONEY)?\nOrders will route to your live real account (eToro Real / Coinbase) at 'small' trust cap.")) {
+                    return;
+                }
+            } else if (targetMode === 'demo') {
+                if (!confirm("Switch execution mode to ETORO DEMO?\nOrders will route to your eToro Demo account via the official eToro API.")) {
                     return;
                 }
             }
@@ -670,10 +765,11 @@
                 const data = await resp.json();
                 if (!resp.ok) {
                     alert(data.reason || `Could not switch to ${targetMode.toUpperCase()}`);
-                    if (data.execution_mode) applyExecutionModeUI(data.execution_mode, data.broker);
+                    if (data.execution_mode) applyExecutionModeUI(data.execution_mode, data.broker, null, null, data.etoro_env);
                     return;
                 }
-                applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap);
+                applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap, data.etoro_env);
+                await refreshSummaryAndTrades();
             } catch (err) {
                 alert("Failed to switch execution mode: " + err);
             }
@@ -786,14 +882,17 @@
                         allTrades = data.trades || [];
                         updateMetrics(data.metrics);
                         updatePositions(data.positions);
-                        applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap);
+                        applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap, data.etoro_env);
                         if (data.external_context) updateExternalContext(data.external_context);
                         if (data.market && data.market.pair_filter) updatePairFilter(data.market.pair_filter);
                         filterTrades();
                     } else if (data.type === 'external_context') {
                         updateExternalContext(data);
                     } else if (data.type === 'mode_switch') {
-                        applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap);
+                        applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap, data.etoro_env);
+                    } else if (data.type === 'position_closed') {
+                        if (data.positions) updatePositions(data.positions);
+                        refreshSummaryAndTrades();
                     } else if (data.type === 'trade_executed') {
                         // Prepend new trade
                         allTrades.unshift(data.trade);
@@ -874,7 +973,7 @@
                 updateMetrics(d.metrics);
                 updatePositions(d.positions);
                 updateSummaryExtras(d);
-                applyExecutionModeUI(d.execution_mode, d.broker, d.trust_stage, d.notional_cap);
+                applyExecutionModeUI(d.execution_mode, d.broker, d.trust_stage, d.notional_cap, d.etoro_env);
             });
             fetch(`${API_BASE}/api/context`).then(r => r.json()).then(ctx => {
                 updateExternalContext(ctx);

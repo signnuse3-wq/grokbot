@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 try:
     from dotenv import load_dotenv
 
-    load_dotenv()
+    if os.environ.get("CROKBOT_DISABLE_DOTENV", "").strip().lower() not in ("1", "true", "yes"):
+        load_dotenv()
 except Exception:  # dotenv optional
     pass
 
@@ -42,7 +43,7 @@ class Config(BaseModel):
     jev_confidence_floor: float = float(os.environ.get("JEV_CONFIDENCE_FLOOR", "0.6"))
 
     # ---- execution ----
-    execution_mode: str = os.environ.get("EXECUTION_MODE", "paper").lower()  # paper | live
+    execution_mode: str = os.environ.get("EXECUTION_MODE", "paper").lower()  # paper | demo | live
     broker: str = os.environ.get("BROKER", "paper").lower()  # paper | coinbase | etoro
 
     # ---- Coinbase Advanced Trade (CDP JWT credentials, loaded from env only) ----
@@ -54,6 +55,7 @@ class Config(BaseModel):
     etoro_password: str = Field(default_factory=lambda: os.environ.get("ETORO_PASSWORD", ""), repr=False)
     etoro_app_key: str = Field(default_factory=lambda: os.environ.get("ETORO_APP_KEY", ""), repr=False)
     etoro_account_id: str = os.environ.get("ETORO_ACCOUNT_ID", "")
+    etoro_env: str = Field(default_factory=lambda: os.environ.get("ETORO_ENV", "demo").strip().lower() or "demo")
 
     # ---- risk & sizing (percentages) ----
     initial_balance: float = float(os.environ.get("INITIAL_BALANCE", "100000.0"))
@@ -149,6 +151,9 @@ class Config(BaseModel):
 
     def is_paper(self) -> bool:
         return self.execution_mode == "paper"
+
+    def is_demo(self) -> bool:
+        return self.execution_mode == "demo"
 
     def is_live(self) -> bool:
         return self.execution_mode == "live"

@@ -69,7 +69,16 @@ class NewsInjectionRequest(BaseModel):
 
 
 class ModeSwitchRequest(BaseModel):
-    mode: str  # "paper" | "live"
+    mode: str  # "paper" | "demo" | "live"
+    broker: Optional[str] = None
+    etoro_env: Optional[str] = None
+
+
+class ClosePositionRequest(BaseModel):
+    symbol: Optional[str] = None
+    qty: Optional[float] = None
+    position_id: Optional[str] = None
+    reason: str = "manual_close"
 
 
 def create_app(
@@ -194,6 +203,7 @@ def create_app(
             "desk_status": "killed" if killed else "running",
             "execution_mode": desk.cfg.execution_mode if desk else "paper",
             "broker": desk.cfg.broker if desk else "paper",
+            "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
             "markets": list(markets_by_symbol.keys()),
             "pair_filter": pair_filter,
         }
@@ -201,10 +211,11 @@ def create_app(
     @app.get("/api/mode")
     async def get_mode():
         if not desk:
-            return {"execution_mode": "paper", "broker": "paper", "trust_stage": "paper"}
+            return {"execution_mode": "paper", "broker": "paper", "etoro_env": "demo", "trust_stage": "paper"}
         return {
             "execution_mode": desk.cfg.execution_mode,
             "broker": desk.cfg.broker,
+            "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env),
             "trust_stage": desk.cfg.trust_stage,
             "notional_cap": desk.risk.notional_cap,
         }
@@ -220,7 +231,11 @@ def create_app(
                 content={"status": "error", "reason": "No active desk attached"},
             )
         try:
-            state = desk.switch_execution_mode(req.mode)
+            state = desk.switch_execution_mode(
+                req.mode,
+                broker=req.broker,
+                etoro_env=req.etoro_env,
+            )
         except ValueError as exc:
             return JSONResponse(
                 status_code=400,
@@ -229,6 +244,7 @@ def create_app(
                     "reason": str(exc),
                     "execution_mode": desk.cfg.execution_mode,
                     "broker": desk.cfg.broker,
+                    "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env),
                 },
             )
         await manager.broadcast({"type": "mode_switch", **state})
@@ -337,6 +353,7 @@ def create_app(
             "desk_status": "killed" if killed else "running",
             "execution_mode": desk.cfg.execution_mode if desk else "paper",
             "broker": desk.cfg.broker if desk else "paper",
+            "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
             "cash_balance": cash,
             "fees_paid": round(fees_paid, 4),
             "trades_today": trades_today,
@@ -355,11 +372,60 @@ def create_app(
     @app.get("/api/positions")
     async def get_positions():
         if not desk:
-            return {"positions": {}}
+            return {"positions": {}, "detailed_positions": []}
+        detailed = (
+            desk.broker.list_positions_detailed()
+            if hasattr(desk.broker, "list_positions_detailed")
+            else []
+        )
         return {
             "positions": desk.broker.positions(),
+            "detailed_positions": detailed,
             "cash_balance": desk.broker.balance(),
         }
+
+    @app.post("/api/positions/close")
+    async def close_single_position(req: ClosePositionRequest, request: Request):
+        denied = _require_auth(request)
+        if denied is not None:
+            return denied
+        if not desk or not hasattr(desk, "close_position"):
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "reason": "No active desk connected"},
+            )
+        res = desk.close_position(
+            symbol=req.symbol or "",
+            qty=req.qty,
+            position_id=req.position_id,
+            reason=req.reason,
+        )
+        status_code = 200 if res.get("status") in ("ok", "noop") else 400
+        await manager.broadcast({
+            "type": "position_closed",
+            "positions": desk.broker.positions(),
+            "result": res,
+        })
+        return JSONResponse(status_code=status_code, content=res)
+
+    @app.post("/api/positions/close_all")
+    async def close_all_open_positions(request: Request):
+        denied = _require_auth(request)
+        if denied is not None:
+            return denied
+        if not desk or not hasattr(desk, "close_all_positions"):
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "reason": "No active desk connected"},
+            )
+        res = desk.close_all_positions(reason="manual_close_all")
+        status_code = 200 if res.get("status") == "ok" else 400
+        await manager.broadcast({
+            "type": "position_closed",
+            "positions": desk.broker.positions(),
+            "result": res,
+        })
+        return JSONResponse(status_code=status_code, content=res)
 
     @app.get("/api/orders")
     async def get_open_orders():
@@ -457,6 +523,7 @@ def create_app(
                 "desk_status": "killed" if (desk and desk.risk.killed) else "running",
                 "execution_mode": desk.cfg.execution_mode if desk else "paper",
                 "broker": desk.cfg.broker if desk else "paper",
+                "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
                 "trust_stage": desk.cfg.trust_stage if desk else "paper",
                 "notional_cap": desk.risk.notional_cap if desk else 25000.0,
                 "external_context": desk.context_provider.get_context().to_dict()

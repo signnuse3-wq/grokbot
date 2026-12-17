@@ -1,5 +1,9 @@
-"""Isolate pytest runs from production data/events.jsonl and data/trading_state.json."""
+"""Isolate pytest runs from local .env and production data/events.jsonl and data/trading_state.json."""
+import os
 import pytest
+
+# Prevent a developer's local .env from overriding Config defaults during pytest collection.
+os.environ.setdefault("CROKBOT_DISABLE_DOTENV", "1")
 
 
 @pytest.fixture(autouse=True)
