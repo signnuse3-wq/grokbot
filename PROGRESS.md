@@ -130,3 +130,15 @@ Set these environment variables:
   - Removed synthetic `$56k`/`$65k` fallback book injection during transient 1-tick Coinbase L2 timeouts (preventing phantom resting-order fills), enabled HTTP keep-alive session reuse in `CoinbaseFeed`, fixed `EToroBroker.balance()` to compute `credit - manual ordersForOpen - orders`, and isolated `pytest` persistence paths via `tests/conftest.py`.
   - Validated on 180-day (`4,320`-bar) live Coinbase `BTC-EUR` & `ETH-EUR` data (`BTC-EUR` improved from `-8.63%` / `PF 0.34` to `+0.54%` / `PF 1.16` `LIVE GATE: PASS` during a `-24.4%` BTC drop; `ETH-EUR` improved from `-15.16%` to `-1.06%`, `Max DD < 2.7%`).
   - Full test suite verified green: **94 / 94 automated tests passing**.
+
+
+### 11. eToro Demo/Real Routing, Resync, Order-Limit Guards & 24/7 Crypto Live Launch (2026-12-17 – 2026-12-18)
+- **eToro Broker Demo/Real Execution, Ticker Resolution & Close Paths (`crokbot/execution/etoro.py`, `crokbot/execution/factory.py`, `crokbot/desk/orchestrator.py`, `crokbot/dashboard/server.py`, `dashboard.html`)**:
+  - Wired `EToroBroker` `demo` vs `real` endpoint routing, batch instrument metadata lookup (`/market-data/instruments`), native single-lot/partial/close-all position endpoints (`POST /api/positions/close`, `POST /api/positions/close_all`), and `POST /api/resync` with paper-trade purge support (`TradeStore.purge_paper_trades()`).
+  - Updated `RiskEngine` (`crokbot/risk/engine.py`) to include pending non-reducing open order notional in projected portfolio exposure caps, and removed a duplicate `POST /api/resync` route in `server.py`.
+- **24/7 eToro Crypto Schedule & Full Weekend Sizing (`crokbot/config.py`, `crokbot/market/external_context.py`, `crokbot/strategy/trend.py`, `crokbot/policy/compose.py`, `crokbot/execution/etoro.py`, `crokbot_live_run.py`, `dashboard.html`, `render.yaml`)**:
+  - Added `CRYPTO_24_7=true` and `WEEKEND_SIZE_MULTIPLIER=1.0` so eToro crypto pairs (`BTC-GBP`, `ETH-GBP`, etc.) trade continuously 24/7 at full configured size across Saturday/Sunday without the legacy `0.75x` `weekend_thin` haircut.
+  - Added `is_crypto_symbol()`, `EToroBroker.supports_24_7_crypto`, `EToroBroker.is_24_7_symbol()`, and `EToroBroker.trading_schedule()` (`24/7` for crypto vs `market_hours` for equities), and surfaced `crypto_24_7` / `market_schedule` across `/api/health`, `/api/mode`, `/api/summary`, WebSocket snapshots, and the dashboard `CRYPTO 24/7` badge.
+- **Live Verification, Knowledge Graphs & GitHub Push**:
+  - Verified eToro Real & Demo API key authentication (HTTP 200), switched local `.env` to `LIVE` (`etoro`, `env=real`, `trust=small` `0.25x` safety cap), and launched `crokbot_live_run.py` on `http://127.0.0.1:8000`.
+  - Refreshed `graft` wiring graph (555 nodes, 1,799 edges, check OK) and `graphify` knowledge graph (1,015 nodes, 3,080 edges, 63 communities), pushed commit `224dbfb` to `origin/main`, and verified full test suite green: **115 / 115 automated tests passing** (`tests/test_etoro_crypto_24_7.py`, `tests/test_etoro_tickers_and_resync.py`, `tests/test_total_order_limit.py`).
