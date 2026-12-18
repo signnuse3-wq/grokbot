@@ -243,6 +243,8 @@ class Desk:
                 "news_headlines": ctx.news_headlines,
                 "news_event_types": ctx.news_event_types,
                 "session_window": ctx.session_window,
+                "crypto_24_7": ctx.crypto_24_7,
+                "market_schedule": ctx.market_schedule,
                 "macro_blackout": ctx.macro_blackout,
                 "macro_event": ctx.macro_event,
                 "perp_funding_bps": ctx.perp_funding_bps,
@@ -390,6 +392,8 @@ class Desk:
                 "news_impact",
                 "news_headlines",
                 "session_window",
+                "crypto_24_7",
+                "market_schedule",
                 "macro_blackout",
                 "macro_event",
                 "perp_funding_bps",
@@ -708,6 +712,47 @@ class Desk:
         self._log({"type": "positions_closed_all", **payload})
         if failed_count == 0 and self._auto_persist:
             self.save_state()
+        return payload
+
+    def resync(self, purge_paper_trades: bool = False) -> Dict[str, object]:
+        """Resync live broker balance/positions/orders, optionally purging paper trade history."""
+        removed = 0
+        if purge_paper_trades and self.trade_store is not None and hasattr(self.trade_store, "purge_paper_trades"):
+            removed = int(self.trade_store.purge_paper_trades(events_path=self.cfg.events_path))
+
+        detailed = (
+            self.broker.list_positions_detailed()
+            if hasattr(self.broker, "list_positions_detailed")
+            else []
+        )
+        pos_map = self.broker.positions()
+        open_orders = self.broker.open_orders()
+        cash_bal = float(self.broker.balance())
+
+        # Reconcile active bracket state against live broker positions
+        for sym in list(self.position_manager._active.keys()):
+            if abs(pos_map.get(sym, 0.0)) <= 1e-12:
+                self.position_manager._active.pop(sym, None)
+
+        eq = self.risk.equity()
+        if eq > 0:
+            self.risk.update_day_start(eq)
+
+        if self._auto_persist:
+            self.save_state()
+
+        payload: Dict[str, object] = {
+            "status": "ok",
+            "execution_mode": self.cfg.execution_mode,
+            "broker": self.cfg.broker,
+            "etoro_env": getattr(self.broker, "env", self.cfg.etoro_env),
+            "cash_balance": cash_bal,
+            "positions": pos_map,
+            "detailed_positions": detailed,
+            "open_orders_count": len(open_orders),
+            "paper_trades_removed": removed,
+        }
+        self._log({"type": "desk_resync", "paper_trades_removed": removed, "positions_count": len(pos_map)})
         return payload
 
     def save_state(self) -> None:

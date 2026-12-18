@@ -47,6 +47,10 @@ services:
         value: "false"
       - key: ENABLE_EXTERNAL_CONTEXT
         value: "true"
+      - key: CRYPTO_24_7
+        value: "true"
+      - key: WEEKEND_SIZE_MULTIPLIER
+        value: "1.0"
       - key: HALT_ON_CRITICAL_NEWS
         value: "true"
       - key: RISK_PER_TRADE_PCT

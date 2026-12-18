@@ -206,6 +206,7 @@
             <span id="desk-status-badge" class="badge badge-live">DESK ACTIVE</span>
             <span id="broker-badge" class="badge badge-paper">PAPER SIM</span>
             <span id="trust-badge" class="badge badge-paper">STAGE: PAPER</span>
+            <span id="schedule-badge" class="badge badge-live">CRYPTO 24/7</span>
             <span class="badge badge-jev">JEV ROUTER ACTIVE (CONF ≥ 0.60)</span>
         </div>
         <div class="header-controls">
@@ -215,6 +216,7 @@
                 <button id="btn-mode-live" class="mode-btn" onclick="switchExecutionMode('live')">LIVE</button>
             </div>
             <span id="connection-status" style="color: var(--green); font-size: 11px;">● WEBSOCKET CONNECTED</span>
+            <button id="btn-resync-desk" class="btn-export" onclick="resyncDesk()">🔄 RESYNC</button>
             <button class="btn-export" onclick="exportCSV()">⬇ EXPORT CSV</button>
             <button class="btn-kill" onclick="triggerKillSwitch()">🚨 KILL SWITCH</button>
         </div>
@@ -263,10 +265,10 @@
             <!-- Price & Execution Chart -->
             <div class="panel">
                 <div class="panel-header">
-                    <span>LIVE TICK PRICE &amp; TRADE EXECUTIONS (BTC-EUR &amp; ETH-EUR)</span>
+                    <span id="chart-title">LIVE TICK PRICE &amp; TRADE EXECUTIONS (BTC-GBP &amp; ETH-GBP)</span>
                     <div style="display: flex; gap: 16px; align-items: center;">
-                        <span id="chart-mid-price" style="font-weight: 800; color: var(--blue);">BTC-EUR: €55,000.00</span>
-                        <span id="chart-eth-price" style="font-weight: 800; color: var(--purple);">ETH-EUR: €1,550.00</span>
+                        <span id="chart-mid-price" style="font-weight: 800; color: var(--blue);">BTC-GBP: £--</span>
+                        <span id="chart-eth-price" style="font-weight: 800; color: var(--purple);">ETH-GBP: £--</span>
                     </div>
                 </div>
                 <div class="chart-container">
@@ -284,6 +286,8 @@
                     <input type="text" id="search-input" class="input-dark" placeholder="Search ID, reason, symbol..." oninput="filterTrades()">
                     <select id="filter-symbol" class="input-dark" onchange="filterTrades()">
                         <option value="">All Markets</option>
+                        <option value="btc-gbp">BTC-GBP</option>
+                        <option value="eth-gbp">ETH-GBP</option>
                         <option value="btc-eur">BTC-EUR</option>
                         <option value="eth-eur">ETH-EUR</option>
                         <option value="btcusdt">BTCUSDT</option>
@@ -435,6 +439,8 @@
                 </div>
                 <div class="order-form">
                     <select id="manual-symbol" class="input-dark">
+                        <option value="BTC-GBP">BTC-GBP</option>
+                        <option value="ETH-GBP">ETH-GBP</option>
                         <option value="BTC-EUR">BTC-EUR</option>
                         <option value="ETH-EUR">ETH-EUR</option>
                     </select>
@@ -456,6 +462,8 @@
             : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/stream`;
 
         let allTrades = [];
+        let activeQuoteCcy = 'GBP';
+        let latestDetailedPositions = [];
         let priceChart = null;
         let priceData = [];
         let timeLabels = [];
@@ -554,22 +562,53 @@
         // Update KPIs
         function updateMetrics(m) {
             if (!m) return;
-            document.getElementById('kpi-balance').innerText = `€${m.current_balance.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+            const c = ccySymbol(activeQuoteCcy);
+            document.getElementById('kpi-balance').innerText = `${c}${m.current_balance.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
             const pnlEl = document.getElementById('kpi-realized-pnl');
             const pnlPrefix = m.total_realized_pnl >= 0 ? '+' : '';
-            pnlEl.innerText = `${pnlPrefix}€${m.total_realized_pnl.toFixed(2)}`;
+            pnlEl.innerText = `${pnlPrefix}${c}${m.total_realized_pnl.toFixed(2)}`;
             pnlEl.className = `kpi-value ${m.total_realized_pnl >= 0 ? 'text-green' : 'text-red'}`;
 
             document.getElementById('kpi-win-rate').innerHTML = `${m.win_rate_pct.toFixed(1)}% <span style="font-size: 11px; color: var(--text-muted);">(${m.winning_trades}W / ${m.losing_trades}L)</span>`;
             document.getElementById('kpi-profit-factor').innerText = m.profit_factor.toFixed(2);
             document.getElementById('kpi-total-trades').innerText = m.total_trades;
-            document.getElementById('kpi-volume').innerText = `€${m.total_volume.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+            document.getElementById('kpi-volume').innerText = `${c}${m.total_volume.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
         }
 
-        // Update Positions Panel
-        function updatePositions(positions) {
+        // Update Positions Panel (displays resolved tickers + per-lot or per-symbol close controls)
+        function updatePositions(positions, detailedPositions) {
             const box = document.getElementById('positions-box');
+            if (Array.isArray(detailedPositions)) {
+                latestDetailedPositions = detailedPositions;
+            }
+            if (Array.isArray(latestDetailedPositions) && latestDetailedPositions.length > 0 && positions && Object.keys(positions).length > 0) {
+                let html = '';
+                for (const lot of latestDetailedPositions) {
+                    const sym = String(lot.symbol || lot.instrument_id || '').replace(/[^A-Za-z0-9._/-]/g, '');
+                    const disp = String(lot.display_name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const pid = String(lot.position_id || '').replace(/[^A-Za-z0-9_-]/g, '');
+                    const isLong = String(lot.side || '').toLowerCase() === 'buy';
+                    const sideLbl = isLong ? 'LONG' : 'SHORT';
+                    const color = isLong ? 'var(--green)' : 'var(--red)';
+                    const units = parseFloat(lot.units || 0).toFixed(4);
+                    const amt = lot.amount ? ` · $${parseFloat(lot.amount).toFixed(2)}` : '';
+                    const nameHtml = disp ? `<span style="color: var(--text-muted); font-size: 10px; margin-left: 4px;">${disp}</span>` : '';
+                    const closeCall = pid ? `closePosition('${sym}', null, '${pid}')` : `closePosition('${sym}')`;
+                    html += `
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #1e2638;" title="${disp || sym}">
+                            <span><strong>${sym}</strong> <span style="color: ${color}; font-weight: bold;">${sideLbl}</span>${nameHtml}</span>
+                            <span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;">
+                                <span>${units} u${amt}</span>
+                                <button class="btn-close-pos" onclick="${closeCall}">CLOSE</button>
+                            </span>
+                        </div>
+                    `;
+                }
+                box.innerHTML = html;
+                return;
+            }
             if (!positions || Object.keys(positions).length === 0) {
+                latestDetailedPositions = [];
                 box.innerHTML = '<p style="color: var(--text-muted); font-size: 11px;">No active positions (Flat / Delta-Neutral)</p>';
                 return;
             }
@@ -599,8 +638,9 @@
                 ]);
                 if (sumResp.ok) {
                     const d = await sumResp.json();
+                    applyMarketMetadata(d);
                     updateMetrics(d.metrics);
-                    updatePositions(d.positions);
+                    updatePositions(d.positions, d.detailed_positions || []);
                     updateSummaryExtras(d);
                     applyExecutionModeUI(d.execution_mode, d.broker, d.trust_stage, d.notional_cap, d.etoro_env);
                 }
@@ -614,15 +654,33 @@
             }
         }
 
-        async function closePosition(symbol, qty = null) {
-            if (!symbol) return;
-            if (!confirm(`Close open position on ${symbol}?`)) return;
+        async function resyncDesk() {
             try {
-                const payload = qty !== null ? { symbol: symbol, qty: qty } : { symbol: symbol };
+                const resp = await authedPost('/api/resync', { purge_paper_trades: true });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    alert(data.reason || "Resync failed");
+                    return;
+                }
+                if (data.positions) updatePositions(data.positions, data.detailed_positions || []);
+                await refreshSummaryAndTrades();
+            } catch (err) {
+                alert("Resync error: " + err);
+            }
+        }
+
+        async function closePosition(symbol, qty = null, positionId = null) {
+            if (!symbol && !positionId) return;
+            const label = positionId ? `${symbol} (lot #${positionId})` : symbol;
+            if (!confirm(`Close open position on ${label}?`)) return;
+            try {
+                const payload = { symbol: symbol };
+                if (qty !== null) payload.qty = qty;
+                if (positionId) payload.position_id = positionId;
                 const resp = await authedPost('/api/positions/close', payload);
                 const data = await resp.json();
                 if (!resp.ok) {
-                    alert(data.error || data.reason || `Failed to close ${symbol}`);
+                    alert(data.error || data.reason || `Failed to close ${label}`);
                     return;
                 }
                 await refreshSummaryAndTrades();
@@ -653,7 +711,30 @@
         }
 
         function ccySymbol(sym) {
-            return String(sym || '').toUpperCase().endsWith('EUR') ? '€' : '$';
+            const s = String(sym || '').toUpperCase();
+            if (s === 'GBP' || s.endsWith('GBP')) return '£';
+            if (s === 'EUR' || s.endsWith('EUR')) return '€';
+            return '$';
+        }
+
+        function applyMarketMetadata(d) {
+            if (!d) return;
+            if (d.quote_currency) activeQuoteCcy = String(d.quote_currency).toUpperCase();
+            if (d.primary_symbol && d.secondary_symbol) {
+                const ct = document.getElementById('chart-title');
+                if (ct) ct.innerText = `LIVE TICK PRICE & TRADE EXECUTIONS (${d.primary_symbol} & ${d.secondary_symbol})`;
+                const sel = document.getElementById('manual-symbol');
+                if (sel && sel.dataset.synced !== d.primary_symbol) {
+                    const opts = [d.primary_symbol, d.secondary_symbol];
+                    for (const o of sel.options) {
+                        if (opts.includes(o.value)) {
+                            sel.value = d.primary_symbol;
+                            break;
+                        }
+                    }
+                    sel.dataset.synced = d.primary_symbol;
+                }
+            }
         }
 
         async function authedPost(path, bodyObj) {
@@ -705,7 +786,7 @@
                 const mt = d.max_trades_per_day !== undefined ? d.max_trades_per_day : 4;
                 const dd = d.drawdown_pct !== undefined ? parseFloat(d.drawdown_pct).toFixed(2) : '0.00';
                 const fp = d.fees_paid !== undefined ? parseFloat(d.fees_paid).toFixed(4) : '0.0000';
-                riskEl.innerText = `Trades Today: ${tt}/${mt} | HWM Drawdown: ${dd}% | Fees Paid: €${fp}`;
+                riskEl.innerText = `Trades Today: ${tt}/${mt} | HWM Drawdown: ${dd}% | Fees Paid: ${ccySymbol(activeQuoteCcy)}${fp}`;
             }
             if (cdBadge) {
                 cdBadge.innerText = d.in_cooldown ? 'COOLDOWN' : 'READY';
@@ -746,7 +827,7 @@
             }
             if (notionalCap !== undefined && notionalCap !== null) {
                 const capEl = document.getElementById('kpi-risk-cap');
-                if (capEl) capEl.innerText = `€${parseFloat(notionalCap).toFixed(2)}`;
+                if (capEl) capEl.innerText = `${ccySymbol(activeQuoteCcy)}${parseFloat(notionalCap).toFixed(2)}`;
             }
         }
 
@@ -846,13 +927,21 @@
                 badgeEl.innerText = blackout ? `MACRO BLACKOUT` : `${impact} / ${sent}`;
                 badgeEl.className = (blackout || impact === 'CRITICAL' || sent === 'BEARISH') ? 'text-red' : 'text-green';
             }
+            const schedBadge = document.getElementById('schedule-badge');
+            if (schedBadge && ctx.crypto_24_7 !== undefined) {
+                schedBadge.innerText = ctx.crypto_24_7 ? 'CRYPTO 24/7' : 'SESSION GATED';
+                schedBadge.className = ctx.crypto_24_7 ? 'badge badge-live' : 'badge badge-paper';
+            }
             if (detailEl) {
                 const fg = ctx.fear_greed_index !== null && ctx.fear_greed_index !== undefined
                     ? `${Math.round(ctx.fear_greed_index)} (${ctx.fear_greed_label || 'neutral'})`
                     : 'N/A';
                 const crowd = ctx.perp_crowding ? ` | Perp: ${ctx.perp_crowding}` : '';
                 const macroNote = blackout && ctx.macro_event ? ` · [BLACKOUT: ${ctx.macro_event}]` : '';
-                detailEl.innerText = `F&G: ${fg} | Session: ${ctx.session_window || '--'}${crowd}${macroNote}`;
+                const sessionLabel = ctx.session_window === 'crypto_24_7_weekend'
+                    ? '24/7 Weekend (Full Size)'
+                    : (ctx.session_window || '--');
+                detailEl.innerText = `F&G: ${fg} | Session: ${sessionLabel}${crowd}${macroNote}`;
             }
             if (newsListEl && Array.isArray(ctx.news_headlines)) {
                 if (ctx.news_headlines.length === 0) {
@@ -879,9 +968,10 @@
                 try {
                     const data = JSON.parse(event.data);
                     if (data.type === 'snapshot') {
+                        applyMarketMetadata(data);
                         allTrades = data.trades || [];
                         updateMetrics(data.metrics);
-                        updatePositions(data.positions);
+                        updatePositions(data.positions, data.detailed_positions || []);
                         applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap, data.etoro_env);
                         if (data.external_context) updateExternalContext(data.external_context);
                         if (data.market && data.market.pair_filter) updatePairFilter(data.market.pair_filter);
@@ -890,8 +980,9 @@
                         updateExternalContext(data);
                     } else if (data.type === 'mode_switch') {
                         applyExecutionModeUI(data.execution_mode, data.broker, data.trust_stage, data.notional_cap, data.etoro_env);
-                    } else if (data.type === 'position_closed') {
-                        if (data.positions) updatePositions(data.positions);
+                        refreshSummaryAndTrades();
+                    } else if (data.type === 'desk_resync' || data.type === 'position_closed') {
+                        if (data.positions) updatePositions(data.positions, data.detailed_positions || []);
                         refreshSummaryAndTrades();
                     } else if (data.type === 'trade_executed') {
                         // Prepend new trade
@@ -970,8 +1061,9 @@
                 filterTrades();
             });
             fetch(`${API_BASE}/api/summary`).then(r => r.json()).then(d => {
+                applyMarketMetadata(d);
                 updateMetrics(d.metrics);
-                updatePositions(d.positions);
+                updatePositions(d.positions, d.detailed_positions || []);
                 updateSummaryExtras(d);
                 applyExecutionModeUI(d.execution_mode, d.broker, d.trust_stage, d.notional_cap, d.etoro_env);
             });

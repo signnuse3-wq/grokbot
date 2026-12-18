@@ -92,6 +92,57 @@ class TradeStore:
 
         return trade
 
+    def clear(self) -> int:
+        """Remove all trade records from in-memory store."""
+        with self._lock:
+            n = len(self._trades)
+            self._trades.clear()
+            self._by_id.clear()
+            self._idx_by_id.clear()
+            return n
+
+    def purge_paper_trades(self, events_path: Optional[str] = None) -> int:
+        """Remove paper simulator trade records from memory and optionally rewrite events.jsonl."""
+        with self._lock:
+            before = len(self._trades)
+            kept = [
+                t
+                for t in self._trades
+                if not (t.trade_id or "").lower().startswith("paper-")
+            ]
+            removed = before - len(kept)
+            self._trades = kept
+            self._by_id = {t.trade_id: t for t in kept}
+            self._idx_by_id = {t.trade_id: i for i, t in enumerate(kept)}
+
+        if events_path and os.path.exists(events_path):
+            kept_lines: List[str] = []
+            try:
+                with open(events_path, "r", encoding="utf-8") as f:
+                    for raw_line in f:
+                        s = raw_line.strip()
+                        if not s:
+                            continue
+                        try:
+                            d = json.loads(s)
+                            oid = str(d.get("order_id", "")).lower()
+                            ev_type = str(d.get("type", "")).lower()
+                            if oid.startswith("paper-"):
+                                continue
+                            if ev_type == "bracket_event" and not kept:
+                                continue
+                            kept_lines.append(s)
+                        except Exception:
+                            kept_lines.append(s)
+                tmp = f"{events_path}.tmp"
+                with open(tmp, "w", encoding="utf-8") as out:
+                    if kept_lines:
+                        out.write("\n".join(kept_lines) + "\n")
+                os.replace(tmp, events_path)
+            except Exception:
+                pass
+        return removed
+
     def get_trades(
         self,
         symbol: Optional[str] = None,

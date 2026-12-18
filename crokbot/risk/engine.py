@@ -226,15 +226,27 @@ class RiskEngine:
                 (position >= 0 and order.is_buy) or (position <= 0 and not order.is_buy)
             ) else abs(new_sym_pos) * eff_price
 
+            pos_map = self.broker.positions() if hasattr(self.broker, "positions") else {}
             other_gross = 0.0
-            if hasattr(self.broker, "positions"):
-                for sym, q in self.broker.positions().items():
-                    if sym == order.symbol:
-                        continue
-                    px = market_prices.get(sym, fallback_px) or 0.0
-                    other_gross += abs(q) * px
+            for sym, q in pos_map.items():
+                if sym == order.symbol:
+                    continue
+                px = market_prices.get(sym, fallback_px) or 0.0
+                other_gross += abs(q) * px
 
-            total_projected = other_gross + sym_projected
+            pending_open_notional = 0.0
+            for oo in self.broker.open_orders():
+                if oo.qty <= 0:
+                    continue
+                oo_pos = pos_map.get(oo.symbol, 0.0)
+                oo_delta = oo.qty if oo.is_buy else -oo.qty
+                oo_reducing = abs(oo_pos) > 1e-12 and abs(oo_pos + oo_delta) < abs(oo_pos) - 1e-12
+                if oo_reducing:
+                    continue
+                oo_px = oo.price if oo.price > 0 else (market_prices.get(oo.symbol, fallback_px) or 0.0)
+                pending_open_notional += abs(oo.qty) * oo_px
+
+            total_projected = other_gross + sym_projected + pending_open_notional
             worst_projected = max(sym_projected, total_projected)
             if worst_projected > self.notional_cap:
                 return RiskDecision(False, f"projected exposure {worst_projected:.0f} > cap {self.notional_cap:.0f}")

@@ -208,8 +208,12 @@ def size_multiplier(side: str, ctx: Dict[str, object], cfg: Config) -> float:
         mult = min(1.0, float(adj.get("position_multiplier", 1.0)))
         if side == "buy" and float(fg) >= 80:  # type: ignore[arg-type]
             mult = min(mult, 0.75)
-    if str(ctx.get("session_window", "")) == "weekend_thin":
-        mult *= 0.75
+    sess = str(ctx.get("session_window", ""))
+    if sess in ("weekend_thin", "crypto_24_7_weekend"):
+        if cfg.crypto_24_7:
+            mult *= max(0.0, min(1.0, float(cfg.weekend_size_multiplier)))
+        else:
+            mult *= min(0.75, max(0.0, float(cfg.weekend_size_multiplier)))
     crowding = str(ctx.get("perp_crowding", "neutral")).lower()
     if (side == "buy" and crowding == "crowded_long") or (side == "sell" and crowding == "crowded_short"):
         mult *= 0.65

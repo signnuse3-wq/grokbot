@@ -123,6 +123,8 @@ class ExternalContext:
     news_headlines: List[str] = field(default_factory=list)
     news_event_types: List[str] = field(default_factory=list)
     session_window: str = "us_market_open"
+    crypto_24_7: bool = True
+    market_schedule: str = "24/7"
     macro_blackout: bool = False
     macro_event: str = ""
     perp_funding_bps: float = 0.0
@@ -161,11 +163,11 @@ def parse_rss_feed(xml_bytes: bytes, default_ts: float, max_items: int = 8) -> L
     return out
 
 
-def current_session_window(now: Optional[datetime] = None) -> str:
-    """Classify current UTC time into crypto liquidity windows."""
+def current_session_window(now: Optional[datetime] = None, crypto_24_7: bool = True) -> str:
+    """Classify current UTC time into crypto liquidity windows (24/7 continuous when crypto_24_7=True)."""
     dt = now or datetime.now(timezone.utc)
     if dt.weekday() >= 5:
-        return "weekend_thin"
+        return "crypto_24_7_weekend" if crypto_24_7 else "weekend_thin"
     h = dt.hour
     if 13 <= h < 17:
         return "us_market_open"
@@ -314,6 +316,7 @@ class ExternalContextProvider:
         macro_before_min: float = 15.0,
         macro_after_min: float = 30.0,
         macro_events: str = "",
+        crypto_24_7: bool = True,
         session: Optional[requests.Session] = None,
         on_update: Optional[Callable[[ExternalContext], None]] = None,
     ):
@@ -322,6 +325,7 @@ class ExternalContextProvider:
         self.macro_before_min = macro_before_min
         self.macro_after_min = macro_after_min
         self.macro_events = macro_events
+        self.crypto_24_7 = bool(crypto_24_7)
         self._session = session or requests.Session()
         self.on_update = on_update
         self._last_fetch: float = 0.0
@@ -413,7 +417,9 @@ class ExternalContextProvider:
             news_impact=impact,
             news_headlines=top_headlines,
             news_event_types=types,
-            session_window=current_session_window(dt),
+            session_window=current_session_window(dt, crypto_24_7=self.crypto_24_7),
+            crypto_24_7=self.crypto_24_7,
+            market_schedule="24/7" if self.crypto_24_7 else "session_gated",
             macro_blackout=blackout,
             macro_event=macro_label,
             perp_funding_bps=self._cached_funding_bps,

@@ -134,6 +134,8 @@ class Config(BaseModel):
     macro_events: str = os.environ.get("MACRO_EVENTS", "")  # extra ISO UTC times, comma separated
     halt_on_critical_news: bool = _env_bool("HALT_ON_CRITICAL_NEWS", True)
     enable_external_context: bool = _env_bool("ENABLE_EXTERNAL_CONTEXT", True)
+    crypto_24_7: bool = _env_bool("CRYPTO_24_7", True)  # eToro & spot crypto trade continuously 24/7
+    weekend_size_multiplier: float = float(os.environ.get("WEEKEND_SIZE_MULTIPLIER", "1.0"))
     market_data_source: str = os.environ.get("MARKET_DATA_SOURCE", "coinbase").lower()
     # Coinbase quote currency for BTC/ETH products: USD -> BTC-USD, EUR -> BTC-EUR
     quote_currency: str = os.environ.get("QUOTE_CURRENCY", "USD").upper()

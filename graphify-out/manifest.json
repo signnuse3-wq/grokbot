@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "crokbot/config.py": {
-    "mtime": 1797413264.6895366,
-    "seen": 1797413457.1019378,
-    "ast_hash": "e49728d2b4bcbaf28098c7e515c5c472",
+    "mtime": 1797614568.1062984,
+    "seen": 1797614775.248539,
+    "ast_hash": "8c390f3af5c5189875f0f240adadfce5",
     "semantic_hash": ""
   },
   "crokbot/dashboard/__init__.py": {
@@ -30,15 +30,15 @@
     "semantic_hash": "96becff29d8e4ed03eea1d84915edf15"
   },
   "crokbot/dashboard/server.py": {
-    "mtime": 1797413133.1755567,
-    "seen": 1797413457.1019378,
-    "ast_hash": "0f02ee2064499e6dd8da4b82a783cc19",
+    "mtime": 1797614622.960842,
+    "seen": 1797614775.248539,
+    "ast_hash": "7057172ddd61c0aecfc0658dcd1c1474",
     "semantic_hash": ""
   },
   "crokbot/dashboard/store.py": {
-    "mtime": 1796145470.5829513,
-    "seen": 1796146591.6555512,
-    "ast_hash": "d8f3991fac36775c7239148d28ee9461",
+    "mtime": 1797536419.6090393,
+    "seen": 1797614775.248539,
+    "ast_hash": "7c920f7b2deac3c419e9466773e5b016",
     "semantic_hash": ""
   },
   "crokbot/desk/__init__.py": {
@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "crokbot/desk/orchestrator.py": {
-    "mtime": 1797413132.548852,
-    "seen": 1797413457.1019378,
-    "ast_hash": "2b789cad350c482d56402b0f8703e517",
+    "mtime": 1797614622.8377776,
+    "seen": 1797614775.248539,
+    "ast_hash": "1af26de989bce7847c6c721ad910081b",
     "semantic_hash": ""
   },
   "crokbot/desk/trust.py": {
@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "crokbot/execution/etoro.py": {
-    "mtime": 1797413132.789263,
-    "seen": 1797413457.1019378,
-    "ast_hash": "2ea472ae0c94b09a30a2cb8c68f59fb2",
+    "mtime": 1797614586.2955477,
+    "seen": 1797614775.248539,
+    "ast_hash": "cf75f966d440023f5fe27b3a6f7a0144",
     "semantic_hash": ""
   },
   "crokbot/execution/paper.py": {
@@ -132,9 +132,9 @@
     "semantic_hash": "5bddf1aefa744252a76338a8fd78a1c5"
   },
   "crokbot/policy/compose.py": {
-    "mtime": 1795966420.0725043,
-    "seen": 1795967335.995438,
-    "ast_hash": "38aa04d07d91cacb6b2917aa3076425f",
+    "mtime": 1797614568.8624074,
+    "seen": 1797614775.248539,
+    "ast_hash": "bda0e170764a62cf36d99246418f67e4",
     "semantic_hash": ""
   },
   "crokbot/risk/__init__.py": {
@@ -144,9 +144,9 @@
     "semantic_hash": "8017dee4648a45ecd7e6519d4d50549b"
   },
   "crokbot/risk/engine.py": {
-    "mtime": 1796146147.2003536,
-    "seen": 1796146591.6555512,
-    "ast_hash": "ea934e4f69ff585d96dd9d3d410c0226",
+    "mtime": 1797531836.3374796,
+    "seen": 1797614775.248539,
+    "ast_hash": "c195e66e620d643b0c55f6c99fff1410",
     "semantic_hash": ""
   },
   "crokbot/state.py": {
@@ -156,9 +156,9 @@
     "semantic_hash": "6771aec7b31f259a67ac80a500f37511"
   },
   "crokbot_live_run.py": {
-    "mtime": 1797413133.032794,
-    "seen": 1797413457.1019378,
-    "ast_hash": "5ca16bfa70c380863177062565266b7d",
+    "mtime": 1797614623.0717504,
+    "seen": 1797614775.248539,
+    "ast_hash": "428a233663f8d8dcdf4e25711a4c51ac",
     "semantic_hash": ""
   },
   "docs/etoro/tree.json": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "dashboard.html": {
-    "mtime": 1796146463.55805,
-    "seen": 1796146591.6555512,
-    "ast_hash": "10df352851ed5e97a114c403dd8ec87c",
+    "mtime": 1797614623.1922562,
+    "seen": 1797614775.248539,
+    "ast_hash": "bc5093545f1ed0029fba46b4b6f706bb",
     "semantic_hash": ""
   },
   "docs/etoro/account-snapshot.md": {
@@ -264,9 +264,9 @@
     "semantic_hash": ""
   },
   "render.yaml": {
-    "mtime": 1797413335.7147934,
-    "seen": 1797413457.1019378,
-    "ast_hash": "c463dfd17b2fb874ab27cf44165fad56",
+    "mtime": 1797614568.4928586,
+    "seen": 1797614775.248539,
+    "ast_hash": "6f94ef5d89508cec18c82ca15f5f5b9b",
     "semantic_hash": ""
   },
   "README.md": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "crokbot/market/external_context.py": {
-    "mtime": 1796146155.6311922,
-    "seen": 1796146591.6555512,
-    "ast_hash": "f6e92d836c564c9069f5a6b2b0114f38",
+    "mtime": 1797614568.6105578,
+    "seen": 1797614775.248539,
+    "ast_hash": "f107c1d5a3c3f95f07dae4e3398a8b45",
     "semantic_hash": ""
   },
   "crokbot/market/fear_greed.py": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "crokbot/strategy/trend.py": {
-    "mtime": 1797413034.959663,
-    "seen": 1797413457.1019378,
-    "ast_hash": "e295fc323a05ed2e1afbf060096fbba3",
+    "mtime": 1797614568.7357166,
+    "seen": 1797614775.248539,
+    "ast_hash": "5b5494b961a9c4a0c64256945d5716c1",
     "semantic_hash": ""
   },
   "tests/test_backtest.py": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "crokbot/execution/factory.py": {
-    "mtime": 1795985121.5310788,
-    "seen": 1795985311.7768342,
-    "ast_hash": "adcd1cea0d83b8b019ff0beb8a7ba55e",
+    "mtime": 1797524457.392978,
+    "seen": 1797614775.248539,
+    "ast_hash": "dfdaddbec52b337d1c88d1cab915c707",
     "semantic_hash": ""
   },
   "tests/test_mode_switch.py": {
@@ -438,15 +438,45 @@
     "semantic_hash": ""
   },
   "tests/conftest.py": {
-    "mtime": 1797412932.0406733,
-    "seen": 1797413457.1019378,
-    "ast_hash": "40a0bdc77c93c311c4311c3b8c0709f9",
+    "mtime": 1797514124.8670459,
+    "seen": 1797614775.248539,
+    "ast_hash": "a7b6255be6efa58798712ecc0e710061",
     "semantic_hash": ""
   },
   "tests/test_daytrader_v2_upgrades.py": {
     "mtime": 1797412932.1592848,
     "seen": 1797413457.1019378,
     "ast_hash": "1b2bfc4e7e2f2728170f287ead4bfd66",
+    "semantic_hash": ""
+  },
+  "tests/test_etoro_broker_and_close_paths.py": {
+    "mtime": 1797524310.5752566,
+    "seen": 1797614775.248539,
+    "ast_hash": "1d36096e435c5eff0c57ec2487801003",
+    "semantic_hash": ""
+  },
+  "tests/test_etoro_crypto_24_7.py": {
+    "mtime": 1797614637.7680275,
+    "seen": 1797614775.248539,
+    "ast_hash": "9759e03555c2043d6b997b2501de0ee1",
+    "semantic_hash": ""
+  },
+  "tests/test_etoro_tickers_and_resync.py": {
+    "mtime": 1797536375.9671774,
+    "seen": 1797614775.248539,
+    "ast_hash": "bd8f1657f1c88658484f9268becd3c79",
+    "semantic_hash": ""
+  },
+  "tests/test_live_runner_config.py": {
+    "mtime": 1797514057.0618787,
+    "seen": 1797614775.248539,
+    "ast_hash": "260a6c99280eb20ed3e34d921efbebb6",
+    "semantic_hash": ""
+  },
+  "tests/test_total_order_limit.py": {
+    "mtime": 1797531797.2653048,
+    "seen": 1797614775.248539,
+    "ast_hash": "019a631549130c860a4a78088bf9e21f",
     "semantic_hash": ""
   }
 }

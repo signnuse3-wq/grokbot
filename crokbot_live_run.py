@@ -71,6 +71,10 @@ def build_live_runner_config(env: Optional[Mapping[str, str]] = None) -> Config:
     else:
         trust_stage = raw_stage if raw_stage in TRUST_STAGES else "paper"
 
+    raw_24_7 = source.get("CRYPTO_24_7")
+    crypto_24_7 = True if raw_24_7 is None else raw_24_7.strip().lower() in ("true", "1", "yes", "on")
+    weekend_mult = float(source.get("WEEKEND_SIZE_MULTIPLIER", "1.0"))
+
     return Config(
         execution_mode=execution_mode,
         broker=broker,
@@ -84,6 +88,8 @@ def build_live_runner_config(env: Optional[Mapping[str, str]] = None) -> Config:
         mm_quote_size=0.001,
         eth_quote_size=0.02,
         trust_stage=trust_stage,
+        crypto_24_7=crypto_24_7,
+        weekend_size_multiplier=weekend_mult,
     )
 
 
@@ -115,6 +121,7 @@ def main() -> int:
         macro_before_min=cfg.macro_blackout_before_min,
         macro_after_min=cfg.macro_blackout_after_min,
         macro_events=cfg.macro_events,
+        crypto_24_7=cfg.crypto_24_7,
     )
     cb_feed = CoinbaseFeed(quote=cfg.quote_currency) if cfg.market_data_source == "coinbase" else None
     candle_feed = CoinbaseCandleFeed(quote=cfg.quote_currency) if cfg.market_data_source == "coinbase" else None
@@ -144,8 +151,9 @@ def main() -> int:
 
     signal.signal(signal.SIGINT, handle_signal)
 
-    ccy_sym = "€" if cfg.quote_currency == "EUR" else "$"
-    print(f"[Desk] Starting Grok Bot Desk ({cfg.execution_mode.upper()} / trust={cfg.trust_stage}) with max risk: {ccy_sym}{cfg.max_position_notional:.2f}")
+    ccy_sym = "£" if cfg.quote_currency == "GBP" else ("€" if cfg.quote_currency == "EUR" else "$")
+    schedule_label = "24/7 Crypto" if cfg.crypto_24_7 else "Session-Gated"
+    print(f"[Desk] Starting Grok Bot Desk ({cfg.execution_mode.upper()} / trust={cfg.trust_stage} / {schedule_label}) with max risk: {ccy_sym}{cfg.max_position_notional:.2f}")
     print(f"[Desk] Markets: {cfg.primary_symbol} & {cfg.secondary_symbol} (Trend + ATR Brackets, ETH/BTC Filtered)")
     print(
         f"[Desk] Fees: {cfg.maker_fee_bps:.0f} bps maker / {cfg.taker_fee_bps:.0f} bps taker | "
@@ -213,7 +221,7 @@ def main() -> int:
         ratio_bps = eth_state.extra.get("eth_btc_change_bps", 0.0)
         regime = eth_state.extra.get("eth_btc_regime", "neutral")
         blackout = bool(btc_state.extra.get("macro_blackout", False))
-        ccy_sym = "€" if cfg.quote_currency == "EUR" else "$"
+        ccy_sym = "£" if cfg.quote_currency == "GBP" else ("€" if cfg.quote_currency == "EUR" else "$")
         fees_paid = float(getattr(desk.broker, "fees_paid", 0.0))
         print(f"[Desk] Mode: {desk.cfg.execution_mode.upper()} ({desk.cfg.broker}) | Source: {source_label} | Macro Blackout: {blackout}")
         print(

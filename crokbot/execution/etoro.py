@@ -88,7 +88,22 @@ def _resolve_instrument_id(symbol: str) -> Optional[int]:
     return None
 
 
+_CRYPTO_QUOTES = ("-USD", "-EUR", "-GBP", "-USDT", "-USDC", "/USD", "/EUR", "/GBP", "USDT", "USDC")
+
+
+def is_crypto_symbol(symbol: str) -> bool:
+    """Return True if ``symbol`` is a 24/7 crypto instrument on eToro (instrument ID >= 100000 or crypto pair)."""
+    raw = (symbol or "").strip().upper()
+    if not raw:
+        return False
+    iid = _resolve_instrument_id(raw)
+    if iid is not None:
+        return iid >= 100_000
+    return any(raw.endswith(q) and len(raw) > len(q) + 1 for q in _CRYPTO_QUOTES)
+
+
 class EToroBroker(Broker):
+    supports_24_7_crypto: bool = True
     def __init__(
         self,
         api_key: str,
@@ -123,6 +138,8 @@ class EToroBroker(Broker):
         # Symbol <-> instrumentId mapping so positions() returns GrokBot's configured pair names
         self._symbol_to_id: Dict[str, int] = dict(_DEFAULT_INSTRUMENT_IDS)
         self._id_to_symbol: Dict[int, str] = {v: k for k, v in _DEFAULT_INSTRUMENT_IDS.items()}
+        self._id_to_name: Dict[int, str] = {}
+        self._failed_lookup_ids: set[int] = set()
         for sym in known_symbols:
             s = (sym or "").strip().upper()
             if not s:
@@ -151,6 +168,17 @@ class EToroBroker(Broker):
 
     def ready(self) -> bool:
         return self._ready
+
+    def is_24_7_symbol(self, symbol: str) -> bool:
+        """eToro crypto markets (instrument ID >= 100000) trade 24/7 continuously."""
+        raw = (symbol or "").strip().upper()
+        if raw in self._symbol_to_id:
+            return self._symbol_to_id[raw] >= 100_000
+        return is_crypto_symbol(raw)
+
+    def trading_schedule(self, symbol: str) -> str:
+        """Return '24/7' for crypto instruments on eToro, or 'market_hours' for equities."""
+        return "24/7" if self.is_24_7_symbol(symbol) else "market_hours"
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -255,8 +283,63 @@ class EToroBroker(Broker):
                 return data
         return {}
 
+    def _resolve_instrument_metadata(self, instrument_ids: Iterable[int]) -> None:
+        """Batch-resolve unknown eToro instrument IDs into real ticker symbols via `/market-data/instruments`."""
+        missing = sorted(
+            {
+                int(iid)
+                for iid in instrument_ids
+                if iid is not None
+                and int(iid) not in self._id_to_symbol
+                and int(iid) not in self._failed_lookup_ids
+            }
+        )
+        if not missing or not self._ready:
+            return
+        try:
+            ids_csv = ",".join(str(i) for i in missing)
+            resp = self.session.get(
+                f"{self.base_url}/market-data/instruments?instrumentIds={ids_csv}",
+                headers=self._headers(),
+                timeout=min(self.timeout, 10.0),
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                items = (
+                    data.get("instrumentDisplayDatas")
+                    or data.get("items")
+                    or (data if isinstance(data, list) else [])
+                ) if isinstance(data, (dict, list)) else []
+                resolved_ids: set[int] = set()
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    raw_iid = it.get("instrumentID", it.get("instrumentId"))
+                    if raw_iid is None or not str(raw_iid).isdigit():
+                        continue
+                    iid = int(raw_iid)
+                    sym = str(
+                        it.get("symbolFull")
+                        or it.get("internalSymbolFull")
+                        or it.get("symbol")
+                        or ""
+                    ).strip().upper()
+                    disp = str(it.get("instrumentDisplayName") or it.get("name") or "").strip()
+                    if sym:
+                        self._id_to_symbol[iid] = sym
+                        self._symbol_to_id[sym] = iid
+                        _INSTRUMENT_IDS[sym] = iid
+                        resolved_ids.add(iid)
+                    if disp:
+                        self._id_to_name[iid] = disp
+                for iid in missing:
+                    if iid not in resolved_ids:
+                        self._failed_lookup_ids.add(iid)
+        except Exception:
+            pass
+
     def list_positions_detailed(self) -> List[Dict[str, object]]:
-        """Return open eToro position lots with position_id, instrument_id, mapped symbol, side, and units."""
+        """Return open eToro position lots with position_id, instrument_id, resolved ticker symbol, side, and units."""
         if not self._ready:
             return []
         try:
@@ -264,10 +347,18 @@ class EToroBroker(Broker):
             cp = data.get("clientPortfolio") if isinstance(data, dict) else None
             if not isinstance(cp, dict):
                 return []
+            raw_positions = [p for p in (cp.get("positions") or []) if isinstance(p, dict)]
+            # Batch-resolve any unknown eToro instrument IDs into real tickers before formatting
+            raw_iids = []
+            for pos in raw_positions:
+                iid_raw = pos.get("instrumentID", pos.get("instrumentId"))
+                if iid_raw is not None and str(iid_raw).isdigit():
+                    raw_iids.append(int(iid_raw))
+            if raw_iids:
+                self._resolve_instrument_metadata(raw_iids)
+
             detailed: List[Dict[str, object]] = []
-            for pos in cp.get("positions") or []:
-                if not isinstance(pos, dict):
-                    continue
+            for pos in raw_positions:
                 pid = pos.get("positionID", pos.get("positionId", pos.get("id", "")))
                 iid_raw = pos.get("instrumentID", pos.get("instrumentId"))
                 iid = int(iid_raw) if iid_raw is not None and str(iid_raw).isdigit() else None
@@ -288,6 +379,7 @@ class EToroBroker(Broker):
                         "position_id": str(pid),
                         "instrument_id": iid,
                         "symbol": sym,
+                        "display_name": self._id_to_name.get(iid, "") if iid is not None else "",
                         "side": "buy" if is_buy else "sell",
                         "units": units,
                         "amount": float(pos.get("amount", 0.0) or 0.0),
@@ -696,8 +788,18 @@ class EToroBroker(Broker):
             cp = data.get("clientPortfolio", {}) if isinstance(data, dict) else {}
             if not isinstance(cp, dict):
                 return []
+            raw_orders = [o for o in (cp.get("orders") or []) if isinstance(o, dict)]
+            raw_iids = [
+                int(o.get("instrumentID", o.get("instrumentId")))
+                for o in raw_orders
+                if o.get("instrumentID", o.get("instrumentId")) is not None
+                and str(o.get("instrumentID", o.get("instrumentId"))).isdigit()
+            ]
+            if raw_iids:
+                self._resolve_instrument_metadata(raw_iids)
+
             orders: List[Order] = []
-            for o in cp.get("orders") or []:
+            for o in raw_orders:
                 iid_raw = o.get("instrumentID", o.get("instrumentId"))
                 iid = int(iid_raw) if iid_raw is not None and str(iid_raw).isdigit() else None
                 sym = self._id_to_symbol.get(iid, str(iid_raw or "")) if iid is not None else str(o.get("symbol", ""))

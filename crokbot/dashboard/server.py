@@ -81,6 +81,10 @@ class ClosePositionRequest(BaseModel):
     reason: str = "manual_close"
 
 
+class ResyncRequest(BaseModel):
+    purge_paper_trades: bool = True
+
+
 def create_app(
     desk=None,
     trade_store: Optional[TradeStore] = None,
@@ -204,6 +208,8 @@ def create_app(
             "execution_mode": desk.cfg.execution_mode if desk else "paper",
             "broker": desk.cfg.broker if desk else "paper",
             "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
+            "crypto_24_7": desk.cfg.crypto_24_7 if desk else True,
+            "market_schedule": "24/7" if (not desk or desk.cfg.crypto_24_7) else "session_gated",
             "markets": list(markets_by_symbol.keys()),
             "pair_filter": pair_filter,
         }
@@ -211,13 +217,25 @@ def create_app(
     @app.get("/api/mode")
     async def get_mode():
         if not desk:
-            return {"execution_mode": "paper", "broker": "paper", "etoro_env": "demo", "trust_stage": "paper"}
+            return {
+                "execution_mode": "paper",
+                "broker": "paper",
+                "etoro_env": "demo",
+                "trust_stage": "paper",
+                "crypto_24_7": True,
+                "market_schedule": "24/7",
+            }
         return {
             "execution_mode": desk.cfg.execution_mode,
             "broker": desk.cfg.broker,
             "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env),
             "trust_stage": desk.cfg.trust_stage,
             "notional_cap": desk.risk.notional_cap,
+            "quote_currency": desk.cfg.quote_currency,
+            "primary_symbol": desk.cfg.primary_symbol,
+            "secondary_symbol": desk.cfg.secondary_symbol,
+            "crypto_24_7": desk.cfg.crypto_24_7,
+            "market_schedule": "24/7" if desk.cfg.crypto_24_7 else "session_gated",
         }
 
     @app.post("/api/mode")
@@ -348,12 +366,19 @@ def create_app(
                     "target_price": bp.target_price,
                     "breakeven_armed": bp.breakeven_armed,
                 }
+        detailed_positions = (
+            desk.broker.list_positions_detailed()
+            if (desk and hasattr(desk.broker, "list_positions_detailed"))
+            else []
+        )
         return {
             "metrics": as_dict(metrics),
             "desk_status": "killed" if killed else "running",
             "execution_mode": desk.cfg.execution_mode if desk else "paper",
             "broker": desk.cfg.broker if desk else "paper",
             "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
+            "crypto_24_7": desk.cfg.crypto_24_7 if desk else True,
+            "market_schedule": "24/7" if (not desk or desk.cfg.crypto_24_7) else "session_gated",
             "cash_balance": cash,
             "fees_paid": round(fees_paid, 4),
             "trades_today": trades_today,
@@ -362,9 +387,13 @@ def create_app(
             "in_cooldown": in_cooldown,
             "active_brackets": active_brackets,
             "positions": desk.broker.positions() if desk else {},
+            "detailed_positions": detailed_positions,
             "open_orders": len(desk.broker.open_orders()) if desk else 0,
             "trust_stage": desk.cfg.trust_stage if desk else "paper",
             "notional_cap": desk.risk.notional_cap if desk else 25000.0,
+            "quote_currency": desk.cfg.quote_currency if desk else "EUR",
+            "primary_symbol": desk.cfg.primary_symbol if desk else "BTC-EUR",
+            "secondary_symbol": desk.cfg.secondary_symbol if desk else "ETH-EUR",
             "markets": markets_by_symbol,
             "pair_filter": pair_filter,
         }
@@ -407,6 +436,26 @@ def create_app(
             "result": res,
         })
         return JSONResponse(status_code=status_code, content=res)
+
+    @app.post("/api/resync")
+    async def resync_desk(request: Request, req: Optional[ResyncRequest] = None):
+        denied = _require_auth(request)
+        if denied is not None:
+            return denied
+        if not desk or not hasattr(desk, "resync"):
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "reason": "No active desk connected"},
+            )
+        purge = req.purge_paper_trades if req is not None else True
+        res = desk.resync(purge_paper_trades=purge)
+        await manager.broadcast({
+            "type": "desk_resync",
+            "positions": res.get("positions", {}),
+            "detailed_positions": res.get("detailed_positions", []),
+            "paper_trades_removed": res.get("paper_trades_removed", 0),
+        })
+        return JSONResponse(status_code=200, content=res)
 
     @app.post("/api/positions/close_all")
     async def close_all_open_positions(request: Request):
@@ -519,13 +568,23 @@ def create_app(
                 "market": latest_market_state,
                 "trades": [t.to_dict() for t in store.get_trades(limit=50)],
                 "positions": desk.broker.positions() if desk else {},
+                "detailed_positions": (
+                    desk.broker.list_positions_detailed()
+                    if (desk and hasattr(desk.broker, "list_positions_detailed"))
+                    else []
+                ),
                 "open_orders": len(desk.broker.open_orders()) if desk else 0,
                 "desk_status": "killed" if (desk and desk.risk.killed) else "running",
                 "execution_mode": desk.cfg.execution_mode if desk else "paper",
                 "broker": desk.cfg.broker if desk else "paper",
                 "etoro_env": getattr(desk.broker, "env", desk.cfg.etoro_env) if desk else "demo",
+                "crypto_24_7": desk.cfg.crypto_24_7 if desk else True,
+                "market_schedule": "24/7" if (not desk or desk.cfg.crypto_24_7) else "session_gated",
                 "trust_stage": desk.cfg.trust_stage if desk else "paper",
                 "notional_cap": desk.risk.notional_cap if desk else 25000.0,
+                "quote_currency": desk.cfg.quote_currency if desk else "EUR",
+                "primary_symbol": desk.cfg.primary_symbol if desk else "BTC-EUR",
+                "secondary_symbol": desk.cfg.secondary_symbol if desk else "ETH-EUR",
                 "external_context": desk.context_provider.get_context().to_dict()
                 if (desk and getattr(desk, "context_provider", None))
                 else {},
@@ -575,6 +634,7 @@ def _create_cloud_app() -> FastAPI:
         macro_before_min=cfg.macro_blackout_before_min,
         macro_after_min=cfg.macro_blackout_after_min,
         macro_events=cfg.macro_events,
+        crypto_24_7=cfg.crypto_24_7,
     )
     cb_feed = CoinbaseFeed(quote=cfg.quote_currency) if cfg.market_data_source == "coinbase" else None
     candle_feed = CoinbaseCandleFeed(quote=cfg.quote_currency) if cfg.market_data_source == "coinbase" else None

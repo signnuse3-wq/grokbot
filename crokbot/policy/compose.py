@@ -76,8 +76,14 @@ def _sentiment_params(s: ComputedState, cfg: Config) -> tuple[float, float]:
     fg = (s.extra or {}).get("fear_greed_index")
     if fg is not None:
         base = sentiment_adjusted_policy(base, float(fg))
-    if str((s.extra or {}).get("session_window", "")) == "weekend_thin":
-        base["position_multiplier"] = float(base["position_multiplier"]) * 0.75
+    sess = str((s.extra or {}).get("session_window", ""))
+    if sess in ("weekend_thin", "crypto_24_7_weekend"):
+        wk_mult = (
+            max(0.0, min(1.0, float(cfg.weekend_size_multiplier)))
+            if cfg.crypto_24_7
+            else min(0.75, max(0.0, float(cfg.weekend_size_multiplier)))
+        )
+        base["position_multiplier"] = float(base["position_multiplier"]) * wk_mult
     return max(0.4, min(0.95, float(base["confidence_floor"]))), float(base["position_multiplier"])
 
 
